@@ -27,6 +27,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const checkAuthStatus = () => {
       const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+      const cachedUserStr = localStorage.getItem('tradewhale_cached_user');
+
       if (isGuest) {
         setUser({
           uid: 'guest_user_id',
@@ -39,11 +41,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           unsubscribeFirebase();
           unsubscribeFirebase = null;
         }
+      } else if (!navigator.onLine && cachedUserStr) {
+        try {
+          const cached = JSON.parse(cachedUserStr);
+          setUser({
+            uid: cached.uid,
+            email: cached.email,
+            displayName: cached.displayName || 'Offline Trader',
+            isOffline: true,
+            isGuest: false,
+          } as any);
+          setLoading(false);
+          if (unsubscribeFirebase) {
+            unsubscribeFirebase();
+            unsubscribeFirebase = null;
+          }
+        } catch (e) {
+          console.error("Error loading cached offline user:", e);
+        }
       } else {
         if (!unsubscribeFirebase) {
           unsubscribeFirebase = onAuthStateChanged(auth, (currentUser) => {
             const stillGuest = localStorage.getItem('tradewhale_guest') === 'true';
             if (!stillGuest) {
+              if (currentUser) {
+                localStorage.setItem('tradewhale_cached_user', JSON.stringify({
+                  uid: currentUser.uid,
+                  email: currentUser.email || '',
+                  displayName: currentUser.displayName || 'Trader',
+                }));
+              }
               setUser(currentUser);
               setLoading(false);
             }

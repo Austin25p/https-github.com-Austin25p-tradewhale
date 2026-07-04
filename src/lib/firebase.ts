@@ -32,6 +32,7 @@ export const loginWithGoogle = async () => {
 
 export const logoutUser = async () => {
   localStorage.removeItem('tradewhale_guest');
+  localStorage.removeItem('tradewhale_cached_user');
   window.dispatchEvent(new Event('auth_state_changed'));
   try {
     await signOut(auth);

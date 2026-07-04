@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Menu, X, Sun, Moon, Bell, Maximize, User, LogOut, Settings, Hexagon, CalendarCheck, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clsx } from 'clsx';
@@ -22,6 +22,18 @@ export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProp
   const { tasks } = useFirestore();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(!navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const dueTasks = tasks.filter(t => !t.completed && t.dueDate && (isToday(parseISO(t.dueDate)) || isBefore(parseISO(t.dueDate), startOfToday())));
 
@@ -49,6 +61,28 @@ export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProp
       </div>
 
       <div className="flex items-center space-x-3 sm:space-x-4">
+        {isOffline ? (
+          <span className="text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 px-2.5 py-1.5 rounded-full border border-rose-500/20 shadow-sm uppercase tracking-wider flex items-center gap-1.5 animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+            Offline Mode
+          </span>
+        ) : user && 'isGuest' in user && (user as any).isGuest ? (
+          <span className="text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 px-2.5 py-1.5 rounded-full border border-amber-500/20 shadow-sm uppercase tracking-wider flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            Guest/Demo Mode
+          </span>
+        ) : user && 'isOffline' in user && (user as any).isOffline ? (
+          <span className="text-[11px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 px-2.5 py-1.5 rounded-full border border-indigo-500/20 shadow-sm uppercase tracking-wider flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping" />
+            Cached Workspace
+          </span>
+        ) : (
+          <span className="hidden md:flex text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2.5 py-1.5 rounded-full border border-emerald-500/20 shadow-sm uppercase tracking-wider items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            Live Synced
+          </span>
+        )}
+
         <button className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-[13px] font-semibold text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors border border-blue-200 dark:border-blue-500/30 shadow-sm">
           <Hexagon size={14} className="fill-blue-100 dark:fill-blue-500/20" />
           <span>Go Pro</span>
