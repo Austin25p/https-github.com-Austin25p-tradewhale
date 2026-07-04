@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Filter, Activity, BarChart2, TrendingUp, Award, DollarSign, X, Image as ImageIcon, ArrowUp, ArrowDown, Minus, Printer } from 'lucide-react';
+import { Search, Filter, Activity, BarChart2, TrendingUp, Award, DollarSign, X, Image as ImageIcon, ArrowUp, ArrowDown, Minus, Printer, Upload, Loader2 } from 'lucide-react';
 import { Trade } from '../lib/types';
+import { uploadFile } from '../lib/firebase';
 import { calculateAdvancedStats, calculateSessionPnL, isGoldenBulletCompliant, checkTradeDataIntegrity, getMarketSession } from '../lib/goldenBullet';
 import { clsx } from 'clsx';
 import {
@@ -14,6 +15,98 @@ import {
   Cell
 } from 'recharts';
 import { motion } from 'motion/react';
+
+export function ScreenshotFileUploader({
+  value,
+  onChange,
+  accentColorClass = "amber"
+}: {
+  value: string;
+  onChange: (url: string) => void;
+  accentColorClass?: "amber" | "blue";
+}) {
+  const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const handleFile = async (file: File) => {
+    try {
+      setUploading(true);
+      const url = await uploadFile(file);
+      onChange(url);
+    } catch (err: any) {
+      console.error(err);
+      alert("Storage upload failed. Please ensure Firebase Storage is enabled in the Firebase Console!");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const borderClass = accentColorClass === "blue" 
+    ? "border-blue-500/30 focus-within:border-blue-400 focus-within:ring-blue-400/50"
+    : "border-amber-500/30 focus-within:border-amber-400 focus-within:ring-amber-400/50";
+
+  const btnBgClass = accentColorClass === "blue"
+    ? "bg-blue-600 hover:bg-blue-500 text-white"
+    : "bg-amber-500 hover:bg-amber-400 text-black";
+
+  return (
+    <div className="space-y-1 w-full">
+      <div 
+        onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={handleDrop}
+        className={clsx(
+          "relative flex items-center gap-2 bg-[#090D1A] border rounded-lg p-1 transition-all",
+          borderClass,
+          dragActive && "border-dashed border-2 scale-[1.01]"
+        )}
+      >
+        <input 
+          type="text" 
+          placeholder="https://... or click upload" 
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="flex-1 bg-transparent px-2.5 py-1 text-gray-900 dark:text-white text-xs focus:outline-none placeholder-gray-500"
+          disabled={uploading}
+        />
+        
+        <input 
+          type="file" 
+          id={`screenshot-file-picker-${accentColorClass}`}
+          accept="image/*"
+          className="hidden" 
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFile(file);
+          }}
+        />
+        
+        <label 
+          htmlFor={`screenshot-file-picker-${accentColorClass}`}
+          className={clsx(
+            "px-2.5 py-1 rounded text-[10px] font-bold font-sans uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer select-none",
+            btnBgClass
+          )}
+        >
+          {uploading ? (
+            <Loader2 size={11} className="animate-spin" />
+          ) : (
+            <Upload size={11} />
+          )}
+          <span>{uploading ? "Uploading..." : "Upload"}</span>
+        </label>
+      </div>
+    </div>
+  );
+}
 
 export const IntegrityFixRow = ({ 
   issue, 
@@ -90,8 +183,12 @@ export const IntegrityFixRow = ({
           </div>
         </div>
         <div>
-          <label className="text-[10px] uppercase tracking-widest text-amber-500/70 mb-1.5 block font-bold">Screenshot URL</label>
-          <input type="text" placeholder="https://..." value={value.screenshotUrl} onChange={e => onChange({...value, screenshotUrl: e.target.value})} className="w-full bg-black/60 border border-amber-500/30 rounded-lg px-3 py-2 text-gray-900 dark:text-white text-sm focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50 transition-all placeholder-amber-500/20" />
+          <label className="text-[10px] uppercase tracking-widest text-amber-500/70 mb-1.5 block font-bold">Screenshot Image</label>
+          <ScreenshotFileUploader 
+            value={value.screenshotUrl || ''} 
+            onChange={(url) => onChange({...value, screenshotUrl: url})} 
+            accentColorClass="amber"
+          />
         </div>
       </div>
     </div>
@@ -601,13 +698,18 @@ export function StrategyAnalytics({ trades, onUpdateTrade }: { trades: Trade[], 
                                </div>
                              </div>
                              <div>
-                               <label className="text-[10px] uppercase tracking-widest text-amber-500/70 mb-1.5 block font-bold">Screenshot URL</label>
+                               <label className="text-[10px] uppercase tracking-widest text-amber-500/70 mb-1.5 block font-bold">Screenshot Image</label>
                                <input 
                                  type="text" 
                                  placeholder="https://..."
                                  value={editFormData.screenshotUrl}
                                  onChange={(e) => setEditFormData({ ...editFormData, screenshotUrl: e.target.value })}
-                                 className="w-full bg-black/60 border border-amber-500/30 rounded-lg px-3 py-2 text-gray-900 dark:text-white text-sm focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50 transition-all placeholder-amber-500/20"
+                                 className="hidden w-full"
+                               />
+                               <ScreenshotFileUploader 
+                                 value={editFormData.screenshotUrl} 
+                                 onChange={(url) => setEditFormData({ ...editFormData, screenshotUrl: url })} 
+                                 accentColorClass="blue"
                                />
                              </div>
                              <div>

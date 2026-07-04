@@ -3,6 +3,7 @@ import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc
 import { db, auth } from './firebase';
 import { Trade, DailySentiment, Task } from './types';
 import { onAuthStateChanged } from 'firebase/auth';
+import { INITIAL_MOCK_TRADES, INITIAL_MOCK_SENTIMENTS, INITIAL_MOCK_TASKS } from './mockData';
 
 enum OperationType {
   CREATE = 'create',
@@ -64,8 +65,44 @@ export function useFirestore() {
     let unsubscribeTasks: () => void;
     let unsubscribeSmc: () => void;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-      if (user) {
+    const handleAuthChange = (user: any, isGuest: boolean) => {
+      if (isGuest) {
+        setLoading(true);
+        const localTrades = localStorage.getItem('tradewhale_guest_trades');
+        const localSentiments = localStorage.getItem('tradewhale_guest_sentiments');
+        const localTasks = localStorage.getItem('tradewhale_guest_tasks');
+        const localSmc = localStorage.getItem('tradewhale_guest_smc');
+
+        if (localTrades) {
+          setTrades(JSON.parse(localTrades));
+        } else {
+          setTrades(INITIAL_MOCK_TRADES);
+          localStorage.setItem('tradewhale_guest_trades', JSON.stringify(INITIAL_MOCK_TRADES));
+        }
+
+        if (localSentiments) {
+          setSentiments(JSON.parse(localSentiments));
+        } else {
+          setSentiments(INITIAL_MOCK_SENTIMENTS);
+          localStorage.setItem('tradewhale_guest_sentiments', JSON.stringify(INITIAL_MOCK_SENTIMENTS));
+        }
+
+        if (localTasks) {
+          setTasks(JSON.parse(localTasks));
+        } else {
+          setTasks(INITIAL_MOCK_TASKS);
+          localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(INITIAL_MOCK_TASKS));
+        }
+
+        if (localSmc) {
+          setSmcSettings(JSON.parse(localSmc));
+        } else {
+          const defaultSmc = { activeAsset: 'BTC/USDT', activeTimeframe: '15m' };
+          setSmcSettings(defaultSmc);
+          localStorage.setItem('tradewhale_guest_smc', JSON.stringify(defaultSmc));
+        }
+        setLoading(false);
+      } else if (user) {
         setLoading(true);
         let fetchesComplete = 0;
         const checkReady = () => {
@@ -138,10 +175,32 @@ export function useFirestore() {
         if (unsubscribeTasks) unsubscribeTasks();
         if (unsubscribeSmc) unsubscribeSmc();
       }
+    };
+
+    const checkState = () => {
+      const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+      if (isGuest) {
+        handleAuthChange(null, true);
+      }
+    };
+
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+      if (!isGuest) {
+        handleAuthChange(user, false);
+      }
     });
+
+    checkState();
+
+    const handleAuthEvent = () => {
+      checkState();
+    };
+    window.addEventListener('auth_state_changed', handleAuthEvent);
 
     return () => {
       unsubscribeAuth();
+      window.removeEventListener('auth_state_changed', handleAuthEvent);
       if (unsubscribeTrades) unsubscribeTrades();
       if (unsubscribeSentiments) unsubscribeSentiments();
       if (unsubscribeTasks) unsubscribeTasks();
@@ -150,6 +209,15 @@ export function useFirestore() {
   }, []);
 
   const addTrade = async (trade: Trade) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localTrades = localStorage.getItem('tradewhale_guest_trades');
+      const tradesList: Trade[] = localTrades ? JSON.parse(localTrades) : [];
+      const updated = [trade, ...tradesList];
+      setTrades(updated);
+      localStorage.setItem('tradewhale_guest_trades', JSON.stringify(updated));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const tradeRef = doc(db, `users/${auth.currentUser.uid}/trades`, trade.id);
@@ -165,6 +233,15 @@ export function useFirestore() {
   };
 
   const updateTrade = async (trade: Trade) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localTrades = localStorage.getItem('tradewhale_guest_trades');
+      const tradesList: Trade[] = localTrades ? JSON.parse(localTrades) : [];
+      const updated = tradesList.map(t => t.id === trade.id ? trade : t);
+      setTrades(updated);
+      localStorage.setItem('tradewhale_guest_trades', JSON.stringify(updated));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const tradeRef = doc(db, `users/${auth.currentUser.uid}/trades`, trade.id);
@@ -179,6 +256,15 @@ export function useFirestore() {
   };
 
   const deleteTrade = async (id: string) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localTrades = localStorage.getItem('tradewhale_guest_trades');
+      const tradesList: Trade[] = localTrades ? JSON.parse(localTrades) : [];
+      const updated = tradesList.filter(t => t.id !== id);
+      setTrades(updated);
+      localStorage.setItem('tradewhale_guest_trades', JSON.stringify(updated));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const tradeRef = doc(db, `users/${auth.currentUser.uid}/trades`, id);
@@ -189,8 +275,16 @@ export function useFirestore() {
   };
 
   const addSentiment = async (sentiment: DailySentiment) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localSentiments = localStorage.getItem('tradewhale_guest_sentiments');
+      const sentimentsMap: Record<string, DailySentiment> = localSentiments ? JSON.parse(localSentiments) : {};
+      sentimentsMap[sentiment.date] = sentiment;
+      setSentiments({ ...sentimentsMap });
+      localStorage.setItem('tradewhale_guest_sentiments', JSON.stringify(sentimentsMap));
+      return;
+    }
     if (!auth.currentUser) return;
-    // Generate an ID for sentiment, e.g. date string
     try {
       const sentimentRef = doc(db, `users/${auth.currentUser.uid}/sentiments`, sentiment.date);
       await setDoc(sentimentRef, {
@@ -205,6 +299,15 @@ export function useFirestore() {
   };
 
   const addTask = async (task: Task) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localTasks = localStorage.getItem('tradewhale_guest_tasks');
+      const tasksList: Task[] = localTasks ? JSON.parse(localTasks) : [];
+      const updated = [...tasksList, task];
+      setTasks(updated);
+      localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(updated));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const { id, createdAt, ...data } = task;
@@ -221,6 +324,15 @@ export function useFirestore() {
   };
 
   const updateTask = async (task: Task) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localTasks = localStorage.getItem('tradewhale_guest_tasks');
+      const tasksList: Task[] = localTasks ? JSON.parse(localTasks) : [];
+      const updated = tasksList.map(t => t.id === task.id ? task : t);
+      setTasks(updated);
+      localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(updated));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const { id, userId, createdAt, ...updateData } = task as any;
@@ -235,6 +347,15 @@ export function useFirestore() {
   };
 
   const deleteTask = async (id: string) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localTasks = localStorage.getItem('tradewhale_guest_tasks');
+      const tasksList: Task[] = localTasks ? JSON.parse(localTasks) : [];
+      const updated = tasksList.filter(t => t.id !== id);
+      setTasks(updated);
+      localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(updated));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const taskRef = doc(db, `users/${auth.currentUser.uid}/tasks`, id);
@@ -245,6 +366,13 @@ export function useFirestore() {
   };
 
   const updateSmcSettings = async (activeAsset: string, activeTimeframe: string) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const newSettings = { activeAsset, activeTimeframe };
+      setSmcSettings(newSettings);
+      localStorage.setItem('tradewhale_guest_smc', JSON.stringify(newSettings));
+      return;
+    }
     if (!auth.currentUser) return;
     try {
       const smcRef = doc(db, `users/${auth.currentUser.uid}/smc_settings/default`);

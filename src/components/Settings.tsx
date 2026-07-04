@@ -207,7 +207,7 @@ export function Settings() {
                     <span className="text-gray-200">
                       {user?.email || "N/A"}
                     </span>
-                    {user?.emailVerified && (
+                    {user && 'emailVerified' in user && (user as any).emailVerified && (
                       <span className="ml-auto text-xs bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded-full border border-emerald-500/30">
                         Verified
                       </span>
