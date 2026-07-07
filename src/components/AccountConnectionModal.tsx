@@ -31,6 +31,7 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
   const [serverName, setServerName] = useState('');
   const [accountId, setAccountId] = useState('');
   const [apiPassword, setApiPassword] = useState('');
+  const [accountType, setAccountType] = useState<'real' | 'demo'>('real');
 
   // Handle closing and reset state
   const handleClose = () => {
@@ -43,6 +44,7 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
       setServerName('');
       setAccountId('');
       setApiPassword('');
+      setAccountType('real');
     }, 300);
   };
 
@@ -69,7 +71,8 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
             equity: 10000,
             margin: 0,
             freeMargin: 10000,
-            connectedAt: new Date().toISOString()
+            connectedAt: new Date().toISOString(),
+            accountType: 'real'
           });
           setTimeout(() => {
             window.dispatchEvent(new CustomEvent('broker_connected', { detail: { platform: platformId }}));
@@ -121,7 +124,8 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
             equity: 21650.00,
             margin: 500,
             freeMargin: 21150.00,
-            connectedAt: new Date().toISOString()
+            connectedAt: new Date().toISOString(),
+            accountType: accountType
         });
         setTimeout(() => {
             handleClose();
@@ -260,7 +264,7 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
+                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-transparent">API Password</label>
                         <div className="relative">
                           <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
@@ -280,6 +284,34 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
                             className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
                           >
                             {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-transparent">Account Type</label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            onClick={() => { haptic('light'); setAccountType('real'); }}
+                            className={`py-2 px-4 rounded-lg text-sm font-bold border transition-all ${
+                              accountType === 'real'
+                                ? 'bg-blue-500/15 border-blue-500 text-blue-500 dark:bg-blue-500/25'
+                                : 'bg-gray-50 dark:bg-[#1A1A1C] border-gray-200 dark:border-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Real (Live)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { haptic('light'); setAccountType('demo'); }}
+                            className={`py-2 px-4 rounded-lg text-sm font-bold border transition-all ${
+                              accountType === 'demo'
+                                ? 'bg-amber-500/15 border-amber-500 text-amber-500 dark:bg-amber-500/25'
+                                : 'bg-gray-50 dark:bg-[#1A1A1C] border-gray-200 dark:border-white/10 text-gray-500 hover:text-gray-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Demo (Practice)
                           </button>
                         </div>
                       </div>

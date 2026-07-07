@@ -115,12 +115,20 @@ export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
                       >
                         <div 
                           className={clsx(
-                            'w-full flex items-center space-x-3 px-3 py-2 rounded-lg transition-all duration-200 font-medium text-[13px] relative',
+                            'w-full flex items-center space-x-3 px-3 py-2 rounded-lg transition-all duration-200 font-medium text-[13px] relative overflow-hidden',
                             isActive 
-                              ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10 shadow-sm' 
+                              ? 'text-blue-600 dark:text-blue-400' 
                               : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5'
                           )}
                         >
+                          {isActive && (
+                            <motion.div
+                              layoutId="activeNavBackground"
+                              className="absolute inset-0 bg-blue-50 dark:bg-blue-500/10 rounded-lg"
+                              style={{ zIndex: 0 }}
+                              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                            />
+                          )}
                           <div className={clsx("relative z-10 transition-colors duration-200", isActive ? "text-blue-500 dark:text-blue-400" : "text-gray-400 dark:text-gray-500")}>
                             <Icon size={16} strokeWidth={isActive ? 2.5 : 2} />
                           </div>

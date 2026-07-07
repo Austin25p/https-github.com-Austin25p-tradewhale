@@ -91,9 +91,31 @@ function LogoFlakes() {
   );
 }
 
+function genSpherePoints(count: number, radius: number): Float32Array {
+  const arr = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    // Generate uniform random point inside sphere using spherical coordinates
+    const u = Math.random();
+    const v = Math.random();
+    const theta = u * 2.0 * Math.PI;
+    const phi = Math.acos(2.0 * v - 1.0);
+    const r = radius * Math.cbrt(Math.random()); // Cube root for uniform distribution inside sphere
+    
+    const x = r * Math.sin(phi) * Math.cos(theta);
+    const y = r * Math.sin(phi) * Math.sin(theta);
+    const z = r * Math.cos(phi);
+    
+    // Check if any value is NaN (safe fallback)
+    arr[i * 3] = isNaN(x) ? 0 : x;
+    arr[i * 3 + 1] = isNaN(y) ? 0 : y;
+    arr[i * 3 + 2] = isNaN(z) ? 0 : z;
+  }
+  return arr;
+}
+
 function StarField(props: any) {
   const ref = useRef<any>(null);
-  const [sphere] = useState(() => random.inSphere(new Float32Array(5000), { radius: 1.5 }));
+  const [sphere] = useState(() => genSpherePoints(1500, 1.5));
 
   useFrame((state, delta) => {
     if (ref.current) {

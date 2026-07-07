@@ -88,10 +88,6 @@ export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProp
           <span>Go Pro</span>
         </button>
         
-        <button className="text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors hidden sm:block p-1">
-          <span className="text-[15px]">🇬🇧</span>
-        </button>
-
         <div className="relative">
           <button 
             onClick={() => setIsTaskModalOpen(true)}

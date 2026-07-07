@@ -5,8 +5,6 @@ import { calculateMetrics } from '../lib/metrics';
 import { format } from 'date-fns';
 import { CsvImportButton } from './CsvImport';
 import { motion, AnimatePresence } from 'motion/react';
-import { AdBanner } from './AdBanner';
-import { HilltopAdsBanner } from './HilltopAdsBanner';
 import { AccountConnectionModal } from './AccountConnectionModal';
 import { DirectTradeTerminal } from './DirectTradeTerminal';
 import { useConnections } from '../lib/useConnections';
@@ -483,6 +481,7 @@ export function Dashboard({ trades, onImport, onSetView }: DashboardProps) {
                 <th className="px-6 py-4 font-semibold hover:text-gray-900 dark:hover:text-white transition-colors" onClick={() => handleSort('direction')}>Pos {sortConfig.key === 'direction' && (sortConfig.direction === 'asc' ? '▲' : '▼')}</th>
                 <th className="px-6 py-4 font-semibold hover:text-gray-900 dark:hover:text-white transition-colors" onClick={() => handleSort('setup')}>Strategy {sortConfig.key === 'setup' && (sortConfig.direction === 'asc' ? '▲' : '▼')}</th>
                 <th className="px-6 py-4 font-semibold hover:text-gray-900 dark:hover:text-white transition-colors" onClick={() => handleSort('entryDate')}>Entry Time {sortConfig.key === 'entryDate' && (sortConfig.direction === 'asc' ? '▲' : '▼')}</th>
+                <th className="px-6 py-4 font-semibold hover:text-gray-900 dark:hover:text-white transition-colors">Session</th>
                 <th className="px-6 py-4 font-semibold hover:text-gray-900 dark:hover:text-white transition-colors" onClick={() => handleSort('exitDate')}>Exit Time {sortConfig.key === 'exitDate' && (sortConfig.direction === 'asc' ? '▲' : '▼')}</th>
                 <th className="px-6 py-4 font-semibold hover:text-gray-900 dark:hover:text-white transition-colors" onClick={() => handleSort('rMultiple')}>Multiple {sortConfig.key === 'rMultiple' && (sortConfig.direction === 'asc' ? '▲' : '▼')}</th>
                 <th className="px-6 py-4 font-semibold text-right hover:text-gray-900 dark:hover:text-white transition-colors" onClick={() => handleSort('netPnL')}>Net PnL {sortConfig.key === 'netPnL' && (sortConfig.direction === 'asc' ? '▲' : '▼')}</th>
@@ -534,11 +533,7 @@ export function Dashboard({ trades, onImport, onSetView }: DashboardProps) {
         </div>
       </motion.div>
 
-      {/* Ad Banners */}
-      <div className="mt-8 space-y-4 shadow-sm border border-gray-100 dark:border-white/5 bg-white dark:bg-[#151516] rounded-xl p-2">
-        <AdBanner />
-        <HilltopAdsBanner />
-      </div>
+
 
       <AccountConnectionModal isOpen={showConnectModal} onClose={() => setShowConnectModal(false)} />
       <DirectTradeTerminal 

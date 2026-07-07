@@ -63,7 +63,17 @@ export function ConnectionsView() {
                           {broker.platformId.substring(0, 2).toUpperCase()}
                        </div>
                        <div>
-                         <h3 className="font-bold text-gray-900 dark:text-white capitalize">{broker.platformId}</h3>
+                         <div className="flex items-center gap-2">
+                            <h3 className="font-bold text-gray-900 dark:text-white capitalize inline-block">{broker.platformId}</h3>
+                            <span className={clsx(
+                              "text-[10px] px-1.5 py-0.5 rounded font-bold uppercase",
+                              broker.accountType === 'real' 
+                                ? "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400"
+                                : "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400"
+                            )}>
+                              {broker.accountType || 'real'}
+                            </span>
+                          </div>
                          <div className="flex items-center gap-1.5 text-xs text-gray-500">
                            <span className={clsx("w-2 h-2 rounded-full", broker.status === 'connected' ? "bg-emerald-500" : "bg-red-500 animate-pulse")}></span>
                            {broker.serverName}

@@ -2,8 +2,55 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from './AuthProvider';
 import { Logo } from './Logo';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  }
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -22,6 +69,19 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     // Check if onboarding is already completed
     const checkOnboarding = async () => {
       if (!user) return;
+
+      const isGuest = (user as any).isGuest || user.uid === 'guest_user_id';
+      if (isGuest) {
+        const completed = localStorage.getItem('tradewhale_guest_onboarding_completed') === 'true';
+        if (completed) {
+          onComplete();
+        } else {
+          setLoading(false);
+        }
+        return;
+      }
+
+      const path = `users/${user.uid}/profile/settings`;
       try {
         const docRef = doc(db, `users/${user.uid}/profile`, 'settings');
         const snapshot = await getDoc(docRef);
@@ -30,8 +90,15 @@ export function Onboarding({ onComplete }: OnboardingProps) {
         } else {
           setLoading(false);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("Error checking onboarding:", err);
+        if (err?.code === 'permission-denied') {
+          try {
+            handleFirestoreError(err, OperationType.GET, path);
+          } catch (wrappedErr) {
+            // Keep app from getting stuck, but log/report
+          }
+        }
         setLoading(false);
       }
     };
@@ -41,6 +108,20 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   const completeOnboarding = async () => {
     if (!user) return;
     setStep(4); // Loading screen
+
+    const isGuest = (user as any).isGuest || user.uid === 'guest_user_id';
+    if (isGuest) {
+      localStorage.setItem('tradewhale_guest_onboarding_completed', 'true');
+      localStorage.setItem('tradewhale_guest_onboarding_tradingTypes', JSON.stringify(tradingTypes));
+      localStorage.setItem('tradewhale_guest_onboarding_goals', JSON.stringify(goals));
+      localStorage.setItem('tradewhale_guest_onboarding_source', source);
+      setTimeout(() => {
+        onComplete();
+      }, 1500);
+      return;
+    }
+
+    const path = `users/${user.uid}/profile/settings`;
     try {
       const docRef = doc(db, `users/${user.uid}/profile`, 'settings');
       await setDoc(docRef, {
@@ -53,8 +134,15 @@ export function Onboarding({ onComplete }: OnboardingProps) {
       setTimeout(() => {
         onComplete();
       }, 1500);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error saving onboarding:", err);
+      if (err?.code === 'permission-denied') {
+        try {
+          handleFirestoreError(err, OperationType.WRITE, path);
+        } catch (wrappedErr) {
+          // Fall through so the user can enter the app even on transient Firestore/rule issues
+        }
+      }
       // Even if it fails, let them in
       setTimeout(() => {
         onComplete();

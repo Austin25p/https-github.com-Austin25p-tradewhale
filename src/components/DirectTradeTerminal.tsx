@@ -16,10 +16,12 @@ export function DirectTradeTerminal({ isOpen, onClose, platform = 'broker', equi
   const [tp, setTp] = useState('');
   const [isSubmitting, setIsSubmitting] = useState<'buy' | 'sell' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const handleTrade = async (side: 'buy' | 'sell') => {
     setIsSubmitting(side);
     setError(null);
+    setSuccessMessage(null);
 
     try {
       const res = await fetch('/api/trade/execute', {
@@ -31,9 +33,11 @@ export function DirectTradeTerminal({ isOpen, onClose, platform = 'broker', equi
       
       if (!res.ok) throw new Error(data.error);
 
-      // Handle successful logic here
-      alert(data.message);
-      onClose();
+      setSuccessMessage(data.message || "Order executed successfully!");
+      setTimeout(() => {
+        setSuccessMessage(null);
+        onClose();
+      }, 2000);
     } catch (e: any) {
       setError(e.message || "Failed to execute order");
     } finally {
@@ -75,6 +79,13 @@ export function DirectTradeTerminal({ isOpen, onClose, platform = 'broker', equi
                  <div className="bg-red-500/10 text-red-500 text-sm p-3 rounded-lg border border-red-500/20 flex gap-2 items-start">
                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
                    <p>{error}</p>
+                 </div>
+               )}
+
+               {successMessage && (
+                 <div className="bg-emerald-500/10 text-emerald-500 text-sm p-3 rounded-lg border border-emerald-500/20 flex gap-2 items-start">
+                   <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                   <p>{successMessage}</p>
                  </div>
                )}
 

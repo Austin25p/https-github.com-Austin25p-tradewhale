@@ -14,10 +14,14 @@ import {
   Mail,
   Network,
   Volume2,
+  Sparkles,
+  Palette,
+  Check,
 } from "lucide-react";
 import { useFirestore } from "../lib/useFirestore";
 import { audioSystem } from "../lib/audio";
 import { useHaptic, hapticSystem } from "../lib/haptic";
+import { LOGO_VARIANTS } from "./Logo";
 
 export function Settings() {
   const { user } = useAuth();
@@ -44,6 +48,17 @@ export function Settings() {
     setHapticEnabled(newVal);
     hapticSystem.setEnabled(newVal);
     if (newVal) hapticSystem.trigger('medium');
+  };
+
+  const [selectedLogo, setSelectedLogo] = useState(() => {
+    return localStorage.getItem('tradewhale_active_logo') || 'quantum';
+  });
+
+  const handleLogoSelect = (id: string) => {
+    localStorage.setItem('tradewhale_active_logo', id);
+    setSelectedLogo(id);
+    window.dispatchEvent(new Event('tradewhale_logo_changed'));
+    haptic('medium');
   };
 
   const [notificationPrefs, setNotificationPrefs] = useState({
@@ -450,6 +465,73 @@ export function Settings() {
                       )}
                     />
                   </button>
+                </div>
+
+                {/* Brand & Logo Identity Selector */}
+                <div className="pt-6 border-t border-gray-100 dark:border-white/5 space-y-4">
+                  <div className="flex items-center space-x-2">
+                    <Palette size={18} className="text-blue-400" />
+                    <h3 className="text-md font-display font-semibold text-gray-900 dark:text-white">
+                      Brand Identity & Logo Design
+                    </h3>
+                  </div>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                    Select the high-definition primary brand logo design for Tradewhale. Changes apply instantly across the entire dashboard and sidebar navigation.
+                  </p>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    {Object.values(LOGO_VARIANTS).map((variant) => {
+                      const isSelected = selectedLogo === variant.id;
+                      return (
+                        <button
+                          key={variant.id}
+                          onClick={() => handleLogoSelect(variant.id)}
+                          className={clsx(
+                            "flex items-start text-left gap-3 p-4 rounded-xl border transition-all duration-300 relative overflow-hidden group outline-none",
+                            isSelected
+                              ? "bg-blue-600/10 border-blue-500/50 shadow-[0_4px_20px_rgba(37,99,235,0.15)]"
+                              : "bg-white/40 dark:bg-black/20 border-gray-200 dark:border-white/5 hover:border-gray-300 dark:hover:border-white/20 hover:bg-white dark:hover:bg-white/5"
+                          )}
+                        >
+                          <div className="relative shrink-0">
+                            <img
+                              src={variant.src}
+                              alt={variant.name}
+                              className={clsx(
+                                "w-16 h-16 rounded-xl object-cover border transition-transform duration-500 group-hover:scale-105",
+                                isSelected ? "border-blue-400" : "border-gray-200 dark:border-white/10"
+                              )}
+                              referrerPolicy="no-referrer"
+                            />
+                            {isSelected && (
+                              <div className="absolute -top-1.5 -right-1.5 bg-blue-500 text-white rounded-full p-0.5 border border-black shadow">
+                                <Check size={10} strokeWidth={3} />
+                              </div>
+                            )}
+                          </div>
+                          
+                          <div className="flex-1 min-w-0 pr-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className={clsx(
+                                "font-semibold text-sm transition-colors",
+                                isSelected ? "text-blue-400" : "text-gray-950 dark:text-gray-100 group-hover:text-blue-400"
+                              )}>
+                                {variant.name}
+                              </span>
+                              {variant.id === 'quantum' && (
+                                <span className="text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded">
+                                  BEST
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-gray-400 dark:text-gray-500 line-clamp-2 mt-1 leading-relaxed">
+                              {variant.desc}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
