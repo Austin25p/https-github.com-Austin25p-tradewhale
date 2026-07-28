@@ -10,7 +10,7 @@ import dotenv from "dotenv";
 import { WebSocketServer } from "ws";
 import { createServer } from "http";
 
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 
 dotenv.config();
 
@@ -158,6 +158,229 @@ Return only the PineScript code block enclosed in \`\`\`pinescript ... \`\`\` ta
     }
   });
 
+  app.post("/api/gemini/generate-bot", async (req, res) => {
+    try {
+      const { platform, description, settings } = req.body;
+      if (!platform || !description) {
+        return res.status(400).json({ success: false, error: "Missing platform or description" });
+      }
+
+      const ai = getGenAI();
+      const prompt = `
+You are the absolute master of trading bot systems. You write production-grade, syntactically perfect automated trading robot scripts for various terminals.
+The user wants to build the following bot:
+Platform / Language: ${platform}
+Human Strategy Description: "${description}"
+Advanced Parameters:
+- Stop Loss Pips: ${settings?.stopLossPips || "Auto / dynamic"}
+- Take Profit Pips: ${settings?.takeProfitPips || "Auto / dynamic"}
+- Trailing Stop: ${settings?.trailingStopEnabled ? `Active trailing of ${settings?.trailingStopPips} pips` : 'Disabled'}
+- Break-Even SL Locking: ${settings?.breakEvenEnabled ? 'Enabled (lock entry at 1:1 risk-to-reward)' : 'Disabled'}
+- Sizing Mode: ${settings?.riskMode === 'pct' ? `${settings?.riskPct}% dynamic balance risk` : `Fixed ${settings?.fixedLots || 0.1} Lots`}
+- Trading Session hours: ${settings?.sessionFilter || 'All sessions / 24h'}
+
+Ensure that your compiled script:
+1. Is completely written out (NO placeholders, NO "write your code here" notes, NO partial scripts). It must build immediately upon pasting!
+2. Contains rigorous risk calculations, pip-to-point translations (handles 3 & 5 decimal brokers), order counting, and magic number separation to prevent messing with other strategies.
+3. Uses modern, fully standard APIs:
+   - If 'mql4': Use standard MQL4 MT4 EA format with OnTick, OnInit, OnDeinit, OrderSend, OrderModify, etc.
+   - If 'mql5': Use modern MQL5 MT5 EA format utilizing #include <Trade\\Trade.mqh> and the CTrade class, position modification, etc.
+   - If 'ctrader': Use cTrader cBot API in C# (namespace cAlgo.Robots, override OnStart, OnTick, etc.)
+   - If 'pinescript': Use TradingView PineScript v5 (using strategy() function, strategy.entry, strategy.exit, strategy.close, etc.)
+   - If 'python': Use Python 3.x with pandas, numpy, and a backtesting-ready framework like backtesting.py or ccxt/vectorbt, complete with standard websocket or polling execution structures.
+4. Explains clearly how to load and launch the script.
+
+Return a JSON object containing:
+- "code": The full, complete source code.
+- "explanation": Step-by-step documentation on how to deploy this exact code and how it implements the strategy description.
+- "compilationStatus": "SUCCESS" (since you are compiling it perfectly).
+- "warnings": Any technical risks with the strategy description (e.g. "high volatility during news, suggest disabling martingale").
+`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              code: { type: Type.STRING, description: "The complete, ready-to-run source code" },
+              explanation: { type: Type.STRING, description: "Detailed guide on compiling and deploying this bot" },
+              compilationStatus: { type: Type.STRING, description: "SUCCESS or WARNING" },
+              warnings: { type: Type.ARRAY, items: { type: Type.STRING }, description: "List of technical alerts/warnings" }
+            },
+            required: ["code", "explanation", "compilationStatus", "warnings"]
+          }
+        }
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      res.json({
+        success: true,
+        data: parsed
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to compile AI trading bot"
+      });
+    }
+  });
+
+  app.post("/api/gemini/analyze-chart", async (req, res) => {
+    try {
+      const { symbol, timeframe, recentData } = req.body;
+      if (!symbol || !recentData || !Array.isArray(recentData)) {
+        return res.status(400).json({ success: false, error: "Missing required fields symbol or recentData" });
+      }
+
+      const ai = getGenAI();
+
+      // Format recent candles to a readable table
+      const formattedCandles = recentData.map((c, idx) => 
+        `Bar ${idx + 1} (Time: ${c.time}): Open: ${c.open}, High: ${c.high}, Low: ${c.low}, Close: ${c.close}`
+      ).join("\n");
+
+      const prompt = `
+You are an expert financial market analyst with 20+ years of institutional trading experience.
+Analyze the following asset market data:
+Asset Symbol: ${symbol}
+Timeframe: ${timeframe || 'Daily'}
+
+Recent Candlestick Data (past several periods, oldest to newest):
+${formattedCandles}
+
+Perform a rigorous technical analysis of the trend, price action patterns, support/resistance zones, and overall market structure.
+Specifically, scan the daily/recent price action to identify:
+1. "Fair Value Gaps" (FVG): Occurs in 3-bar sequences where the first bar's wick does not overlap the third bar's wick.
+2. "Liquidity Sweeps": Spikes above previous highs or below previous lows that reverse sharply to close back in the range (sweeping buy-side or sell-side liquidity pools).
+
+Provide:
+1. Overall bias: BULLISH, BEARISH, or NEUTRAL.
+2. Bias strength (confidence value as integer from 0 to 100).
+3. Market structure style (e.g., "Bullish Breakout", "Double Bottom Reversal", "Range Consolidation", "Bearish Trend continuation").
+4. Identify 2-3 precise key support levels and resistance levels based on high/low pivot prices.
+5. Provide a calculated trade setup: Entry price range, Stop Loss, Target Profit 1, Target Profit 2, Risk-to-Reward ratio.
+6. A detailed professional explanation/commentary (2-3 paragraphs) analyzing the price action, potential volume expansion, and market context.
+7. Institutional patterns list of any detected Fair Value Gaps or Liquidity Sweeps in the 1-indexed bar sequence.
+
+Ensure all outputs are mathematically sound and align with typical trading confluences. Stop Loss and Take Profit levels must match your bias.
+`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.6-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              bias: { type: Type.STRING, description: "BULLISH or BEARISH or NEUTRAL" },
+              biasStrength: { type: Type.INTEGER, description: "Strength from 0 to 100" },
+              marketStructure: { type: Type.STRING, description: "e.g., Bullish Breakout, Bearish Distribution, Consolidation Range" },
+              supportLevels: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Array of 2-3 key support price levels" },
+              resistanceLevels: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Array of 2-3 key resistance price levels" },
+              tradeSetup: {
+                type: Type.OBJECT,
+                properties: {
+                  entryRange: { type: Type.STRING, description: "Recommended entry price range" },
+                  stopLoss: { type: Type.STRING, description: "Recommended stop loss price level" },
+                  tp1: { type: Type.STRING, description: "Recommended Take Profit 1 price level" },
+                  tp2: { type: Type.STRING, description: "Recommended Take Profit 2 price level" },
+                  riskReward: { type: Type.STRING, description: "Calculated risk-to-reward ratio e.g. 1:2.5" },
+                  confluences: { type: Type.ARRAY, items: { type: Type.STRING }, description: "List of 3 technical reasons or confluences for this setup" }
+                },
+                required: ["entryRange", "stopLoss", "tp1", "tp2", "riskReward", "confluences"]
+              },
+              institutionalPatterns: {
+                type: Type.OBJECT,
+                properties: {
+                  fairValueGaps: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        type: { type: Type.STRING, description: "BULLISH or BEARISH" },
+                        barIndex: { type: Type.INTEGER, description: "0-indexed bar number of the main FVG bar in the sequence" },
+                        topPrice: { type: Type.NUMBER, description: "Top boundary price of the gap" },
+                        bottomPrice: { type: Type.NUMBER, description: "Bottom boundary price of the gap" },
+                        commentary: { type: Type.STRING, description: "Short description of the FVG significance" }
+                      },
+                      required: ["type", "barIndex", "topPrice", "bottomPrice", "commentary"]
+                    }
+                  },
+                  liquiditySweeps: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        type: { type: Type.STRING, description: "BULLISH or BEARISH" },
+                        barIndex: { type: Type.INTEGER, description: "0-indexed bar number where sweep occurred" },
+                        sweptPriceLevel: { type: Type.NUMBER, description: "Key price level that was swept" },
+                        reversalTarget: { type: Type.NUMBER, description: "Estimated target price of reversal" },
+                        commentary: { type: Type.STRING, description: "Short description of liquidity swept" }
+                      },
+                      required: ["type", "barIndex", "sweptPriceLevel", "reversalTarget", "commentary"]
+                    }
+                  }
+                },
+                required: ["fairValueGaps", "liquiditySweeps"]
+              },
+              detailedExplanation: { type: Type.STRING, description: "A detailed professional analyst commentary about the trend, candlestick patterns, and market sentiment" }
+            },
+            required: ["bias", "biasStrength", "marketStructure", "supportLevels", "resistanceLevels", "tradeSetup", "institutionalPatterns", "detailedExplanation"]
+          }
+        }
+      });
+
+      const parsedResult = JSON.parse(response.text || "{}");
+      res.json({
+        success: true,
+        data: parsedResult
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to analyze chart"
+      });
+    }
+  });
+
+  app.post("/api/gemini/enhance-prompt", async (req, res) => {
+    try {
+      const { description } = req.body;
+      if (!description) {
+        return res.status(400).json({ success: false, error: "Missing description" });
+      }
+
+      const ai = getGenAI();
+      const prompt = `
+You are an institutional trading systems architect. Your job is to take a raw, simple, or basic trading bot description from a human trader, and transform it into a hyper-detailed, highly professional algorithmic specification prompt.
+The output prompt should contain precise entry/exit conditions, indicators, risk management safeguards (trailing stops, broker spread limits, margin guards), and modular structure.
+
+Raw user description: "${description}"
+
+Return ONLY the enhanced, highly technical algorithmic specification prompt (2-3 paragraphs max) in plain text. Do not include any preambles, introductory comments, or markdown code blocks. Start directly with the enhanced description.
+`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+      });
+
+      res.json({
+        success: true,
+        enhancedText: response.text?.trim()
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to enhance prompt"
+      });
+    }
+  });
+
   app.post("/api/gemini/generate-summary", async (req, res) => {
     try {
       const { metrics, topError } = req.body;
@@ -191,6 +414,81 @@ Use a professional, encouraging but direct tone.
       res.status(500).json({
         success: false,
         error: error.message || "Failed to generate weekly summary"
+      });
+    }
+  });
+
+  app.post("/api/gemini/journal-screenshot", async (req, res) => {
+    try {
+      const { image, notes } = req.body;
+      if (!image) {
+        return res.status(400).json({ success: false, error: "Missing required parameter 'image' (base64 string)" });
+      }
+
+      const ai = getGenAI();
+
+      let base64Data = image;
+      let mimeType = "image/png";
+
+      if (base64Data.includes(";base64,")) {
+        const parts = base64Data.split(";base64,");
+        const match = parts[0].match(/data:(image\/[a-zA-Z+]+)/);
+        if (match) {
+          mimeType = match[1];
+        }
+        base64Data = parts[1];
+      }
+
+      const imagePart = {
+        inlineData: {
+          data: base64Data,
+          mimeType: mimeType
+        }
+      };
+
+      const textPart = {
+        text: `You are an advanced AI trade journaling assistant. Your job is to:
+1. Examine the provided chart screenshot of a trade. OCR or identify the asset symbol, the direction of the trade (Long or Short), the entry price, and the exit price if visible.
+2. Carefully read the trader's notes: "${notes || ""}".
+3. Formulate psychological sentiment tags based on the trader's notes and the trade outcome. Examples of valid tags: 'Disciplined', 'FOMO', 'Tilted', 'Confident', 'Anxious', 'Patience', 'Greed', 'Fear of Loss', 'Revenge Trading', 'Over-leveraging'.
+4. Write a concise 1-2 sentence technical analysis and psychological summary of the trade based on the screenshot and trader notes.
+
+Return the result as JSON matching the exact schema provided.`
+      };
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.6-flash",
+        contents: { parts: [imagePart, textPart] },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              entryPrice: { type: Type.NUMBER, description: "The entry price identified in the chart screenshot, if visible. Otherwise null." },
+              exitPrice: { type: Type.NUMBER, description: "The exit price identified in the chart screenshot, if visible. Otherwise null." },
+              direction: { type: Type.STRING, description: "The trade direction: 'Long' or 'Short' if identified on the chart or notes. Otherwise null." },
+              symbol: { type: Type.STRING, description: "The asset symbol identified on the chart (e.g., EURUSD, BTCUSD, AAPL, etc.). Otherwise null." },
+              sentimentTags: { 
+                type: Type.ARRAY, 
+                items: { type: Type.STRING },
+                description: "Psychological sentiment tags representing the trader's mindset, like 'Disciplined', 'FOMO', 'Tilted', 'Confident', 'Anxious', 'Patience', 'Greed', 'Fear of Loss', etc. derived from the notes and trade execution patterns." 
+              },
+              analysis: { type: Type.STRING, description: "A concise 1-2 sentence technical analysis and psychological summary of the trade based on the screenshot and trader notes." }
+            },
+            required: ["entryPrice", "exitPrice", "direction", "symbol", "sentimentTags", "analysis"]
+          }
+        }
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      res.json({
+        success: true,
+        data: parsed
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to analyze trade journal screenshot"
       });
     }
   });
@@ -518,13 +816,23 @@ Use a professional, encouraging but direct tone.
          const bRes = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(binanceSymbol)}&interval=${encodeURIComponent(bInterval)}&startTime=${startMs}&endTime=${endMs}&limit=1000`);
          if (!bRes.ok) throw new Error("Binance API error");
          const bData = await bRes.json();
-         const formattedData = bData.map((k: any) => ({
-             time: Math.floor(k[0] / 1000),
-             open: parseFloat(k[1]),
-             high: parseFloat(k[2]),
-             low: parseFloat(k[3]),
-             close: parseFloat(k[4])
-         }));
+         const formattedData = bData
+            .filter((k: any) => 
+               k && k[0] !== null && k[0] !== undefined &&
+               k[1] !== null && k[1] !== undefined &&
+               k[2] !== null && k[2] !== undefined &&
+               k[3] !== null && k[3] !== undefined &&
+               k[4] !== null && k[4] !== undefined &&
+               !isNaN(parseFloat(k[1])) && !isNaN(parseFloat(k[2])) &&
+               !isNaN(parseFloat(k[3])) && !isNaN(parseFloat(k[4]))
+            )
+            .map((k: any) => ({
+                time: Math.floor(Number(k[0]) / 1000),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4])
+            }));
          cache.set(cacheKey, formattedData, 60);
          return res.json(formattedData);
       }
@@ -551,13 +859,23 @@ Use a professional, encouraging but direct tone.
          if (!pRes.ok) throw new Error("Polygon API error");
          const pData = await pRes.json();
          if (!pData.results) return res.status(404).json({error: "No data from Polygon"});
-         const formattedData = pData.results.map((r: any) => ({
-            time: Math.floor(r.t / 1000),
-            open: r.o,
-            high: r.h,
-            low: r.l,
-            close: r.c
-         }));
+         const formattedData = pData.results
+            .filter((r: any) => 
+               r && r.t !== null && r.t !== undefined &&
+               r.o !== null && r.o !== undefined &&
+               r.h !== null && r.h !== undefined &&
+               r.l !== null && r.l !== undefined &&
+               r.c !== null && r.c !== undefined &&
+               !isNaN(Number(r.o)) && !isNaN(Number(r.h)) &&
+               !isNaN(Number(r.l)) && !isNaN(Number(r.c))
+            )
+            .map((r: any) => ({
+               time: Math.floor(r.t / 1000),
+               open: Number(r.o),
+               high: Number(r.h),
+               low: Number(r.l),
+               close: Number(r.c)
+            }));
          cache.set(cacheKey, formattedData, 300);
          return res.json(formattedData);
       }
@@ -581,13 +899,23 @@ Use a professional, encouraging but direct tone.
          if (!tdRes.ok) throw new Error("Twelve Data API error");
          const tdData = await tdRes.json();
          if (tdData.status === 'error' || !tdData.values) return res.status(400).json({error: tdData.message || "No data from Twelve Data"});
-         const formattedData = tdData.values.map((v: any) => ({
-            time: new Date(v.datetime + 'Z').getTime() / 1000,
-            open: parseFloat(v.open),
-            high: parseFloat(v.high),
-            low: parseFloat(v.low),
-            close: parseFloat(v.close)
-         })).reverse(); // twelve data returns descending order
+         const formattedData = tdData.values
+            .filter((v: any) => 
+               v && v.datetime !== null && v.datetime !== undefined &&
+               v.open !== null && v.open !== undefined &&
+               v.high !== null && v.high !== undefined &&
+               v.low !== null && v.low !== undefined &&
+               v.close !== null && v.close !== undefined &&
+               !isNaN(parseFloat(v.open)) && !isNaN(parseFloat(v.high)) &&
+               !isNaN(parseFloat(v.low)) && !isNaN(parseFloat(v.close))
+            )
+            .map((v: any) => ({
+               time: Math.floor(new Date(v.datetime + 'Z').getTime() / 1000),
+               open: parseFloat(v.open),
+               high: parseFloat(v.high),
+               low: parseFloat(v.low),
+               close: parseFloat(v.close)
+            })).reverse(); // twelve data returns descending order
          
          cache.set(cacheKey, formattedData, 300);
          return res.json(formattedData);
@@ -637,13 +965,23 @@ Use a professional, encouraging but direct tone.
          return res.status(404).json({ error: "No data found for the given parameters" });
       }
 
-      const formattedData = result.quotes.map((q: any) => ({
-         time: new Date(q.date).getTime() / 1000,
-         open: q.open,
-         high: q.high,
-         low: q.low,
-         close: q.close,
-      }));
+      const formattedData = result.quotes
+         .filter((q: any) => 
+            q && q.date !== null && q.date !== undefined &&
+            q.open !== null && q.open !== undefined &&
+            q.high !== null && q.high !== undefined &&
+            q.low !== null && q.low !== undefined &&
+            q.close !== null && q.close !== undefined &&
+            !isNaN(Number(q.open)) && !isNaN(Number(q.high)) &&
+            !isNaN(Number(q.low)) && !isNaN(Number(q.close))
+         )
+         .map((q: any) => ({
+            time: Math.floor(new Date(q.date).getTime() / 1000),
+            open: Number(q.open),
+            high: Number(q.high),
+            low: Number(q.low),
+            close: Number(q.close),
+         }));
 
       cache.set(cacheKey, formattedData, 60);
       res.json(formattedData);

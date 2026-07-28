@@ -74,7 +74,10 @@ service cloud.firestore {
       return ( !('onboardingCompleted' in data) || data.onboardingCompleted is bool ) &&
              ( !('tradingTypes' in data) || data.tradingTypes is list ) &&
              ( !('goals' in data) || data.goals is list ) &&
-             ( !('source' in data) || data.source is string && data.source.size() <= 100 );
+             ( !('source' in data) || data.source is string && data.source.size() <= 100 ) &&
+             ( !('tradingStyle' in data) || data.tradingStyle is string && data.tradingStyle.size() <= 100 ) &&
+             ( !('tradingExperience' in data) || data.tradingExperience is string && data.tradingExperience.size() <= 100 ) &&
+             ( !('bio' in data) || data.bio is string && data.bio.size() <= 1000 );
     }
 
     match /users/{userId} {

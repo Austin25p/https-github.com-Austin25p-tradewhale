@@ -21,6 +21,8 @@ export interface Trade {
   screenshotUrl?: string;
   notes?: string;
   marketSession?: string;
+  sentimentTags?: string[];
+  analysis?: string;
 }
 
 export interface DailySentiment {

@@ -32,6 +32,96 @@ export function Settings() {
     "profile" | "data" | "notifications" | "preferences"
   >("profile");
 
+  const [displayNameInput, setDisplayNameInput] = useState("");
+  const [tradingStyleInput, setTradingStyleInput] = useState("Day Trader");
+  const [tradingExperienceInput, setTradingExperienceInput] = useState("1-3 Years");
+  const [bioInput, setBioInput] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      setDisplayNameInput(user.displayName || "");
+      
+      const isGuest = (user as any).isGuest || user.uid === 'guest_user_id';
+      if (isGuest) {
+        setTradingStyleInput(localStorage.getItem('tradewhale_guest_onboarding_tradingStyle') || "Day Trader");
+        setTradingExperienceInput(localStorage.getItem('tradewhale_guest_onboarding_tradingExperience') || "1-3 Years");
+        setBioInput(localStorage.getItem('tradewhale_guest_onboarding_bio') || "");
+      } else {
+        const fetchProfile = async () => {
+          try {
+            const { doc, getDoc } = await import('firebase/firestore');
+            const { db } = await import('../lib/firebase');
+            const docRef = doc(db, `users/${user.uid}/profile`, 'settings');
+            const snapshot = await getDoc(docRef);
+            if (snapshot.exists()) {
+              const data = snapshot.data();
+              setTradingStyleInput(data.tradingStyle || "Day Trader");
+              setTradingExperienceInput(data.tradingExperience || "1-3 Years");
+              setBioInput(data.bio || "");
+            }
+          } catch (error) {
+            console.error("Error fetching user profile:", error);
+          }
+        };
+        fetchProfile();
+      }
+    }
+  }, [user]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setIsSaving(true);
+    setSaveStatus(null);
+    haptic('medium');
+
+    try {
+      const isGuest = (user as any).isGuest || user.uid === 'guest_user_id';
+      
+      if (!isGuest) {
+        const { updateProfile } = await import('firebase/auth');
+        const { auth } = await import('../lib/firebase');
+        if (auth.currentUser) {
+          await updateProfile(auth.currentUser, {
+            displayName: displayNameInput.trim()
+          });
+        }
+
+        const { doc, setDoc, serverTimestamp } = await import('firebase/firestore');
+        const { db } = await import('../lib/firebase');
+        const docRef = doc(db, `users/${user.uid}/profile`, 'settings');
+        await setDoc(docRef, {
+          tradingStyle: tradingStyleInput,
+          tradingExperience: tradingExperienceInput,
+          bio: bioInput,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+
+        localStorage.setItem('tradewhale_cached_user', JSON.stringify({
+          uid: user.uid,
+          email: user.email || '',
+          displayName: displayNameInput.trim() || 'Trader',
+        }));
+      } else {
+        localStorage.setItem('tradewhale_guest_onboarding_tradingStyle', tradingStyleInput);
+        localStorage.setItem('tradewhale_guest_onboarding_tradingExperience', tradingExperienceInput);
+        localStorage.setItem('tradewhale_guest_onboarding_bio', bioInput);
+        localStorage.setItem('tradewhale_guest_displayName', displayNameInput);
+      }
+
+      window.dispatchEvent(new Event('auth_state_changed'));
+      setSaveStatus({ type: 'success', message: 'Profile saved successfully!' });
+      setTimeout(() => setSaveStatus(null), 3000);
+    } catch (err: any) {
+      console.error("Error saving profile settings:", err);
+      setSaveStatus({ type: 'error', message: err.message || 'Failed to save profile.' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const [soundEnabled, setSoundEnabled] = useState(audioSystem.getEnabled());
 
   const handleToggleSound = () => {
@@ -212,17 +302,30 @@ export function Settings() {
                 <span>Profile Information</span>
               </h2>
 
-              <div className="space-y-4">
+              {saveStatus && (
+                <div
+                  className={clsx(
+                    "mb-6 p-4 rounded-xl text-sm flex items-start border",
+                    saveStatus.type === "success"
+                      ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                      : "bg-red-500/10 border-red-500/20 text-red-400"
+                  )}
+                >
+                  {saveStatus.message}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveProfile} className="space-y-5">
                 <div>
                   <label className="block text-xs uppercase tracking-widest text-gray-400 dark:text-gray-500 font-bold mb-2">
                     Email Address
                   </label>
                   <div className="flex items-center space-x-3 bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3">
-                    <Mail size={16} className="text-gray-400 dark:text-gray-500 dark:text-gray-400" />
-                    <span className="text-gray-200">
+                    <Mail size={16} className="text-gray-400 dark:text-gray-500" />
+                    <span className="text-gray-900 dark:text-gray-200">
                       {user?.email || "N/A"}
                     </span>
-                    {user && 'emailVerified' in user && (user as any).emailVerified && (
+                    {user && "emailVerified" in user && (user as any).emailVerified && (
                       <span className="ml-auto text-xs bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded-full border border-emerald-500/30">
                         Verified
                       </span>
@@ -236,15 +339,78 @@ export function Settings() {
                   </label>
                   <input
                     type="text"
-                    disabled
-                    value={user?.displayName || "Trader"}
-                    className="w-full bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3 text-gray-400 dark:text-gray-500 dark:text-gray-400 cursor-not-allowed"
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    placeholder="Trader Name"
+                    className="w-full bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3 text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all font-sans"
+                    required
                   />
-                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
-                    Display name updates currently disabled in preview mode.
-                  </p>
                 </div>
-              </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs uppercase tracking-widest text-gray-400 dark:text-gray-500 font-bold mb-2">
+                      Trading Style
+                    </label>
+                    <select
+                      value={tradingStyleInput}
+                      onChange={(e) => setTradingStyleInput(e.target.value)}
+                      className="w-full bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3 text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all font-sans appearance-none select-custom"
+                    >
+                      <option value="Scalper" className="bg-white dark:bg-gray-900">Scalper</option>
+                      <option value="Day Trader" className="bg-white dark:bg-gray-900">Day Trader</option>
+                      <option value="Swing Trader" className="bg-white dark:bg-gray-900">Swing Trader</option>
+                      <option value="Position Trader" className="bg-white dark:bg-gray-900">Position Trader</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs uppercase tracking-widest text-gray-400 dark:text-gray-500 font-bold mb-2">
+                      Trading Experience
+                    </label>
+                    <select
+                      value={tradingExperienceInput}
+                      onChange={(e) => setTradingExperienceInput(e.target.value)}
+                      className="w-full bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3 text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all font-sans appearance-none select-custom"
+                    >
+                      <option value="Less than 1 Year" className="bg-white dark:bg-gray-900">Less than 1 Year</option>
+                      <option value="1-3 Years" className="bg-white dark:bg-gray-900">1-3 Years</option>
+                      <option value="3-5 Years" className="bg-white dark:bg-gray-900">3-5 Years</option>
+                      <option value="5+ Years" className="bg-white dark:bg-gray-900">5+ Years</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs uppercase tracking-widest text-gray-400 dark:text-gray-500 font-bold mb-2">
+                    Bio & Trading Rules Description
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={bioInput}
+                    onChange={(e) => setBioInput(e.target.value)}
+                    placeholder="Describe your primary strategy, risk settings, or general trading plan..."
+                    className="w-full bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-lg px-4 py-3 text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all font-sans resize-none"
+                    maxLength={1000}
+                  />
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <motion.button
+                    whileHover={{ scale: 1.01 }}
+                    whileTap={{ scale: 0.99 }}
+                    type="submit"
+                    disabled={isSaving}
+                    className="bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2.5 px-6 rounded-lg transition-colors shadow-md shadow-blue-500/15 flex items-center space-x-2 disabled:opacity-50"
+                  >
+                    {isSaving ? (
+                      <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <span>Save Profile Settings</span>
+                    )}
+                  </motion.button>
+                </div>
+              </form>
             </div>
           )}
 

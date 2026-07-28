@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Clock, Globe2, Sun, Moon, AlertCircle, Activity, Info } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Clock, Globe2, Sun, Moon, AlertCircle, Activity, Info, Bell, BellOff, Volume2, VolumeX, Trash2, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 
 type SessionConfig = {
@@ -59,8 +59,40 @@ function getSessionStatus(currentUtcHour: number, currentUtcMin: number, open: n
   };
 }
 
+// Session profiles for volatility monitoring
+const SESSION_VOLATILITY_PROFILES = {
+  'Sydney': { avgPips: 18, highImpact: false },
+  'Tokyo': { avgPips: 24, highImpact: false },
+  'London': { avgPips: 55, highImpact: true },
+  'New York': { avgPips: 64, highImpact: true },
+};
+
 export function MarketSessions() {
   const [now, setNow] = useState(new Date());
+
+  // State for alert system
+  const [monitoredSessions, setMonitoredSessions] = useState<string[]>(['London', 'New York']);
+  const [volatilityThreshold, setVolatilityThreshold] = useState<number>(1.5); // x historical average
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [alerts, setAlerts] = useState<Array<{
+    id: string;
+    timestamp: string;
+    sessionName: string;
+    currentVal: number;
+    avgVal: number;
+    multiplier: number;
+    message: string;
+  }>>([]);
+  
+  // Real-time live volatility tracking state (simulated)
+  const [liveVolatilities, setLiveVolatilities] = useState<Record<string, number>>({
+    'Sydney': 16,
+    'Tokyo': 21,
+    'London': 50,
+    'New York': 58,
+  });
+
+  const lastAlertTimesRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -71,6 +103,139 @@ export function MarketSessions() {
   const currentUtcMin = now.getUTCMinutes();
   const currentUtcSec = now.getUTCSeconds();
   const isMarketWeekend = isWeekend(now);
+
+  const playAlertSound = () => {
+    if (!soundEnabled) return;
+    try {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); // A5 high-pitch notification beep
+      
+      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      
+      oscillator.start();
+      oscillator.stop(audioCtx.currentTime + 0.3);
+    } catch (e) {
+      console.warn("Audio Context failed to play", e);
+    }
+  };
+
+  useEffect(() => {
+    if (isMarketWeekend) return;
+
+    const interval = setInterval(() => {
+      setLiveVolatilities(prev => {
+        const next = { ...prev };
+        
+        FOREX_SESSIONS.forEach(session => {
+          const status = getSessionStatus(currentUtcHour, currentUtcMin, session.openUtc, session.closeUtc);
+          const profile = SESSION_VOLATILITY_PROFILES[session.name as keyof typeof SESSION_VOLATILITY_PROFILES];
+          if (!profile) return;
+          
+          if (status.isOpen) {
+            const base = profile.avgPips;
+            const isSpike = Math.random() < 0.05;
+            const fluctuation = 0.8 + Math.random() * 0.4;
+            
+            if (isSpike) {
+              next[session.name] = Math.round(base * (1.4 + Math.random() * 1.0)); // 1.4x to 2.4x
+            } else {
+              const current = prev[session.name] || base;
+              next[session.name] = Math.max(5, Math.round(current * 0.8 + (base * fluctuation) * 0.2));
+            }
+          } else {
+            const current = prev[session.name] || 5;
+            next[session.name] = Math.max(3, Math.round(current * 0.9 + (3 + Math.random() * 3) * 0.1));
+          }
+        });
+
+        // Check alerts
+        FOREX_SESSIONS.forEach(session => {
+          if (!monitoredSessions.includes(session.name)) return;
+          
+          const status = getSessionStatus(currentUtcHour, currentUtcMin, session.openUtc, session.closeUtc);
+          if (!status.isOpen) return;
+
+          const currentVol = next[session.name];
+          const profile = SESSION_VOLATILITY_PROFILES[session.name as keyof typeof SESSION_VOLATILITY_PROFILES];
+          if (!profile) return;
+          const thresholdVal = profile.avgPips * volatilityThreshold;
+
+          if (currentVol >= thresholdVal) {
+            const nowMs = Date.now();
+            const lastAlertTime = lastAlertTimesRef.current[session.name] || 0;
+            
+            if (nowMs - lastAlertTime > 15000) {
+              lastAlertTimesRef.current[session.name] = nowMs;
+              
+              const multiplier = Number((currentVol / profile.avgPips).toFixed(2));
+              const newAlert = {
+                id: Math.random().toString(36).substring(2, 9),
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                sessionName: session.name,
+                currentVal: currentVol,
+                avgVal: profile.avgPips,
+                multiplier,
+                message: `Volatility alert: ${session.name} session volatility surged to ${currentVol} pips (${multiplier}x historical average of ${profile.avgPips} pips)!`
+              };
+
+              setAlerts(prevAlerts => [newAlert, ...prevAlerts].slice(0, 50));
+              playAlertSound();
+            }
+          }
+        });
+
+        return next;
+      });
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [monitoredSessions, volatilityThreshold, currentUtcHour, currentUtcMin, isMarketWeekend, soundEnabled]);
+
+  const triggerManualSpike = () => {
+    const active = FOREX_SESSIONS.filter(s => {
+      const status = getSessionStatus(currentUtcHour, currentUtcMin, s.openUtc, s.closeUtc);
+      return status.isOpen;
+    });
+
+    if (active.length === 0) {
+      alert("No active sessions currently to spike! The global forex market is in a weekend pause or transitional quiet period.");
+      return;
+    }
+
+    const targetSession = active[Math.floor(Math.random() * active.length)];
+    const profile = SESSION_VOLATILITY_PROFILES[targetSession.name as keyof typeof SESSION_VOLATILITY_PROFILES];
+    if (!profile) return;
+    
+    const spikeMultiplier = volatilityThreshold + 0.3 + Math.random() * 0.4;
+    const spikedVol = Math.round(profile.avgPips * spikeMultiplier);
+
+    setLiveVolatilities(prev => ({
+      ...prev,
+      [targetSession.name]: spikedVol
+    }));
+
+    const multiplier = Number((spikedVol / profile.avgPips).toFixed(2));
+    const newAlert = {
+      id: Math.random().toString(36).substring(2, 9),
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      sessionName: targetSession.name,
+      currentVal: spikedVol,
+      avgVal: profile.avgPips,
+      multiplier,
+      message: `Manual Spike Triggered: ${targetSession.name} volatility skyrocketed to ${spikedVol} pips (${multiplier}x historical average of ${profile.avgPips} pips)!`
+    };
+
+    setAlerts(prevAlerts => [newAlert, ...prevAlerts].slice(0, 50));
+    playAlertSound();
+  };
 
   const openSessionsCount = isMarketWeekend 
     ? 0 
@@ -267,6 +432,195 @@ export function MarketSessions() {
             </div>
           );
         })}
+      </div>
+
+      {/* Volatility Monitor & Alerts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4">
+        {/* Volatility controls & levels (Span 2) */}
+        <div className="lg:col-span-2 glass-panel p-6 border border-gray-100 dark:border-white/5 rounded-2xl flex flex-col space-y-4">
+          <div className="flex justify-between items-center">
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center space-x-2">
+              <Activity className="text-indigo-400" />
+              <span>Session Volatility Tracker</span>
+            </h2>
+            <span className="text-[10px] bg-indigo-500/20 text-indigo-400 px-2 py-0.5 rounded font-bold uppercase tracking-wider">Simulated Feeder</span>
+          </div>
+          
+          <p className="text-xs text-gray-400 dark:text-gray-500">
+            Automated monitoring compares real-time estimated hour-range (pips) against historical session averages. Alerts are generated when levels exceed your set threshold.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Monitor controls */}
+            <div className="space-y-4 bg-black/10 p-4 rounded-xl border border-gray-200 dark:border-white/5">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Alert Settings</h3>
+              
+              <div>
+                <label className="text-xs text-gray-400 dark:text-gray-500 flex justify-between mb-1">
+                  <span>Trigger Threshold</span>
+                  <span className="font-bold text-indigo-400">{volatilityThreshold}x historical average</span>
+                </label>
+                <input 
+                  type="range" 
+                  min="1.2" 
+                  max="3.0" 
+                  step="0.1" 
+                  value={volatilityThreshold} 
+                  onChange={(e) => setVolatilityThreshold(parseFloat(e.target.value))}
+                  className="w-full accent-indigo-500 h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] text-gray-500 mt-1">
+                  <span>1.2x (Highly Sensitive)</span>
+                  <span>3.0x (Extreme Surges)</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs text-gray-400 dark:text-gray-500 block">Monitored Sessions</span>
+                <div className="flex flex-wrap gap-2">
+                  {FOREX_SESSIONS.map(s => {
+                    const isMonitored = monitoredSessions.includes(s.name);
+                    return (
+                      <button
+                        key={s.name}
+                        onClick={() => {
+                          setMonitoredSessions(prev => 
+                            isMonitored ? prev.filter(name => name !== s.name) : [...prev, s.name]
+                          );
+                        }}
+                        className={clsx(
+                          "px-2.5 py-1 rounded-full text-xs font-semibold transition-all border cursor-pointer",
+                          isMonitored 
+                            ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/40" 
+                            : "bg-black/40 text-gray-400 dark:text-gray-500 border-gray-800 hover:border-gray-700"
+                        )}
+                      >
+                        {s.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-gray-800/50">
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={() => setSoundEnabled(!soundEnabled)}
+                    className="p-1.5 bg-gray-800 hover:bg-gray-700 rounded text-gray-400 dark:text-gray-500 hover:text-white transition-colors cursor-pointer"
+                    title={soundEnabled ? "Mute audio alerts" : "Unmute audio alerts"}
+                  >
+                    {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                  </button>
+                  <span className="text-xs text-gray-400 dark:text-gray-500">Audio Alerts</span>
+                </div>
+
+                <button
+                  onClick={triggerManualSpike}
+                  disabled={isMarketWeekend}
+                  className="px-3 py-1.5 bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white font-bold text-xs rounded transition-all shadow-md shadow-red-500/10 hover:shadow-red-500/20 cursor-pointer flex items-center space-x-1"
+                >
+                  <Zap size={12} />
+                  <span>Test Volatility Spike</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Current levels comparison list */}
+            <div className="space-y-4 bg-black/10 p-4 rounded-xl border border-gray-200 dark:border-white/5 flex flex-col justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Active Volatility Metrics</h3>
+              
+              <div className="space-y-3 flex-1 overflow-y-auto">
+                {FOREX_SESSIONS.map(session => {
+                  const status = getSessionStatus(currentUtcHour, currentUtcMin, session.openUtc, session.closeUtc);
+                  const isCurrentlyOpen = !isMarketWeekend && status.isOpen;
+                  const currentVol = liveVolatilities[session.name] || 0;
+                  const profile = SESSION_VOLATILITY_PROFILES[session.name as keyof typeof SESSION_VOLATILITY_PROFILES];
+                  if (!profile) return null;
+                  const ratio = currentVol / profile.avgPips;
+                  const isSurged = ratio >= volatilityThreshold;
+
+                  return (
+                    <div key={session.name} className="space-y-1">
+                      <div className="flex justify-between items-center text-xs">
+                        <div className="flex items-center space-x-1.5">
+                          <span className={clsx("w-2 h-2 rounded-full", isCurrentlyOpen ? session.color : "bg-gray-700")} />
+                          <span className="font-semibold text-gray-900 dark:text-white">{session.name}</span>
+                          {!isCurrentlyOpen && <span className="text-[9px] text-gray-400 dark:text-gray-500">(Closed)</span>}
+                        </div>
+                        <div className="font-mono text-gray-400 dark:text-gray-500">
+                          <span className={clsx("font-bold", isCurrentlyOpen ? (isSurged ? "text-red-400 font-bold" : "text-emerald-400") : "text-gray-600")}>
+                            {currentVol} pips
+                          </span> 
+                          <span className="text-gray-600"> / avg {profile.avgPips}</span>
+                        </div>
+                      </div>
+                      <div className="relative h-2 bg-gray-900 rounded overflow-hidden">
+                        {/* Historical average marker */}
+                        <div className="absolute top-0 bottom-0 w-0.5 bg-yellow-500/50 z-10" style={{ left: `${Math.min(100, (profile.avgPips / 100) * 100)}%` }} title="Historical Avg" />
+                        
+                        {/* Current level fill */}
+                        <div 
+                          className={clsx(
+                            "absolute top-0 bottom-0 rounded transition-all duration-1000",
+                            isCurrentlyOpen ? (isSurged ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" : "bg-emerald-500") : "bg-gray-800"
+                          )}
+                          style={{ width: `${Math.min(100, (currentVol / 100) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Alerts panel (Span 1) */}
+        <div className="glass-panel p-6 border border-gray-100 dark:border-white/5 rounded-2xl flex flex-col h-[340px] lg:h-auto overflow-hidden">
+          <div className="flex justify-between items-center mb-3">
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center space-x-2">
+              <Bell className="text-red-400" />
+              <span>Real-Time Alerts</span>
+            </h2>
+            {alerts.length > 0 && (
+              <button 
+                onClick={() => setAlerts([])}
+                className="text-xs text-gray-400 dark:text-gray-500 hover:text-red-400 cursor-pointer flex items-center space-x-1"
+              >
+                <Trash2 size={12} />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-hide">
+            {alerts.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center text-gray-400 dark:text-gray-500 opacity-60 space-y-2 py-8">
+                <BellOff size={32} />
+                <div>
+                  <p className="text-sm font-bold">No Alerts Triggered</p>
+                  <p className="text-[11px]">Volatility is currently stable or sessions are closed.</p>
+                </div>
+              </div>
+            ) : (
+              alerts.map(alert => (
+                <div key={alert.id} className="bg-black/30 border border-red-500/20 p-3 rounded-xl relative overflow-hidden transition-all duration-300">
+                  <div className="absolute top-0 left-0 w-1 h-full bg-red-500" />
+                  <div className="flex justify-between items-start mb-1 text-xs font-sans">
+                    <span className="font-bold text-red-400 uppercase tracking-wide flex items-center gap-1">
+                      <AlertCircle size={12} />
+                      {alert.sessionName} Session Surge
+                    </span>
+                    <span className="font-mono text-[10px] text-gray-400 dark:text-gray-500">{alert.timestamp}</span>
+                  </div>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 font-medium leading-relaxed">
+                    {alert.message}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

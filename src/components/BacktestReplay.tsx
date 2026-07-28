@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, CandlestickData, Time, CandlestickSeries, MouseEventParams, createSeriesMarkers, HistogramSeries } from 'lightweight-charts';
-import { History, Play, Pause, SkipForward, TrendingUp, TrendingDown, RefreshCw, XCircle, Settings, MousePointer2, MoveDiagonal, AlignJustify, Trash2, Target, Crosshair, CheckCircle2, AlertTriangle, Info, Square, Activity, Maximize2, Minimize2, Network } from 'lucide-react';
+import { History, Play, Pause, SkipForward, TrendingUp, TrendingDown, RefreshCw, XCircle, Settings, MousePointer2, MoveDiagonal, AlignJustify, Trash2, Target, Crosshair, CheckCircle2, AlertTriangle, Info, Square, Activity, Maximize2, Minimize2, Network, Download } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -149,12 +149,20 @@ function NewsOverlay({
     if (!chart || !series || !visible) return;
     const handler = () => requestAnimationFrame(() => setRev(r => r + 1));
     
-    chart.timeScale().subscribeVisibleLogicalRangeChange(handler);
-    chart.timeScale().subscribeSizeChange(handler);
+    try {
+      chart.timeScale().subscribeVisibleLogicalRangeChange(handler);
+      chart.timeScale().subscribeSizeChange(handler);
+    } catch (e) {
+      // Ignore errors if already disposed
+    }
     
     return () => {
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
-      chart.timeScale().unsubscribeSizeChange(handler);
+      try {
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
+      } catch (e) {}
+      try {
+        chart.timeScale().unsubscribeSizeChange(handler);
+      } catch (e) {}
     }
   }, [chart, series, visible]);
 
@@ -168,7 +176,12 @@ function NewsOverlay({
         const idx = data.findIndex(d => (d.time as number) >= ev.time);
         if (idx === -1) return null;
         
-        const x = chart.timeScale().logicalToCoordinate(idx as any);
+        let x = null;
+        try {
+          x = chart.timeScale().logicalToCoordinate(idx as any);
+        } catch (e) {
+          return null;
+        }
         if (x === null) return null;
 
         const isHovered = hoveredEventId === ev.id;
@@ -307,17 +320,27 @@ function DrawingsOverlay({
        if (currentPoints.length > 0 || dragging || mode !== 'cursor') handler();
     };
     
-    chart.timeScale().subscribeVisibleLogicalRangeChange(handler);
-    chart.timeScale().subscribeSizeChange(handler);
-    chart.subscribeCrosshairMove(crosshairHandler);
+    try {
+      chart.timeScale().subscribeVisibleLogicalRangeChange(handler);
+      chart.timeScale().subscribeSizeChange(handler);
+      chart.subscribeCrosshairMove(crosshairHandler);
+    } catch (e) {
+      // Ignore
+    }
     
     const mouseUpHandler = () => setDragging(null);
     window.addEventListener('mouseup', mouseUpHandler);
     
     return () => {
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
-      chart.timeScale().unsubscribeSizeChange(handler);
-      chart.unsubscribeCrosshairMove(crosshairHandler);
+      try {
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
+      } catch (e) {}
+      try {
+        chart.timeScale().unsubscribeSizeChange(handler);
+      } catch (e) {}
+      try {
+        chart.unsubscribeCrosshairMove(crosshairHandler);
+      } catch (e) {}
       window.removeEventListener('mouseup', mouseUpHandler);
     }
   }, [chart, series, currentPoints.length, dragging, drawings, mode]);
@@ -325,9 +348,13 @@ function DrawingsOverlay({
   if (!chart || !series) return null;
 
   const toCoords = (p: DrawingPoint) => {
-     const x = chart.timeScale().logicalToCoordinate(p.logical as any);
-     const y = series.priceToCoordinate(p.price);
-     return { x: x || -1000, y: y || -1000 };
+     try {
+       const x = chart.timeScale().logicalToCoordinate(p.logical as any);
+       const y = series.priceToCoordinate(p.price);
+       return { x: x || -1000, y: y || -1000 };
+     } catch (e) {
+       return { x: -1000, y: -1000 };
+     }
   };
 
   const activeMouse = mouseRef.current ? toCoords(mouseRef.current) : null;
@@ -577,15 +604,68 @@ export function BacktestReplay() {
   const [showSessionSetup, setShowSessionSetup] = useState(false);
   const [showCorrelation, setShowCorrelation] = useState(false);
 
+  // Replay Data Engine Mode state (REAL vs. SIMULATED)
+  const [dataMode, setDataMode] = useState<'SIMULATED' | 'REAL'>('REAL');
+
+  const getRecommendedDates = (tf: Timeframe, mode: 'SIMULATED' | 'REAL') => {
+    const end = new Date();
+    const endDateStr = end.toISOString().split('T')[0];
+    const start = new Date();
+    
+    if (mode === 'SIMULATED') {
+      if (tf === '1D') {
+        start.setFullYear(start.getFullYear() - 15);
+      } else if (tf === '1h' || tf === '4h') {
+        start.setFullYear(start.getFullYear() - 1);
+      } else {
+        start.setDate(start.getDate() - 60);
+      }
+    } else {
+      // REAL mode - keep range optimized to ensure API success and prevent timeouts
+      if (tf === '1D') {
+        start.setFullYear(start.getFullYear() - 1); // 1 year of daily bars
+      } else if (tf === '1h' || tf === '4h') {
+        start.setMonth(start.getMonth() - 2); // 2 months of hourly bars
+      } else if (tf === '15m') {
+        start.setDate(start.getDate() - 14); // 14 days of 15m
+      } else if (tf === '5m') {
+        start.setDate(start.getDate() - 7); // 7 days of 5m
+      } else { // '1m'
+        start.setDate(start.getDate() - 3); // 3 days of 1m
+      }
+    }
+    return {
+      startDate: start.toISOString().split('T')[0],
+      endDate: endDateStr
+    };
+  };
+
   const [startDate, setStartDate] = useState(() => {
-    // Default to 15 years back for 1D timeframe
-    const d = new Date();
-    d.setFullYear(d.getFullYear() - 15);
-    return d.toISOString().split('T')[0];
+    // Default to recommended 1 year of daily data for Real mode
+    const rec = getRecommendedDates('1D', 'REAL');
+    return rec.startDate;
   });
   const [endDate, setEndDate] = useState(() => {
     return new Date().toISOString().split('T')[0];
   });
+
+  const handleTimeframeChange = (tf: Timeframe) => {
+    setTimeframe(tf);
+    if (dataMode === 'REAL') {
+      const rec = getRecommendedDates(tf, 'REAL');
+      setStartDate(rec.startDate);
+      setEndDate(rec.endDate);
+      addToast(`Optimized date range for real ${tf} historical data.`, 'info');
+    }
+  };
+
+  const handleDataModeChange = (mode: 'SIMULATED' | 'REAL') => {
+    setDataMode(mode);
+    const rec = getRecommendedDates(timeframe, mode);
+    setStartDate(rec.startDate);
+    setEndDate(rec.endDate);
+    addToast(`Switched backtesting engine to ${mode === 'REAL' ? 'REAL HISTORICAL' : 'SIMULATED'}.`, 'success');
+  };
 
   const [realtimeData, setRealtimeData] = useState<{bid: number, ask: number, spread: number, status: 'connecting' | 'connected' | 'error'} | null>(null);
 
@@ -737,43 +817,72 @@ export function BacktestReplay() {
       }
 
       let data: CandlestickData[] = [];
-      try {
-         // Attempt to fetch real historical data
-         const tfParam = timeframe === '1D' ? '1d' : timeframe === '1h' ? '60m' : timeframe;
-         
-         const res = await fetch(`/api/historical?symbol=${selectedAsset.symbol}&start=${start.toISOString()}&end=${end.toISOString()}&interval=${tfParam}`);
-         if (!res.ok) throw new Error("Failed to fetch real data");
-         
-         const json = await res.json();
-         if (active && Array.isArray(json) && json.length > 50) {
-            // Sort and dedup incoming data to prevent lightweight-charts crash
-            let sorted = json.sort((a: any, b: any) => a.time - b.time);
-            sorted = sorted.filter((item: any, pos: number, ary: any[]) => {
-                return !pos || item.time > ary[pos - 1].time;
-            });
-            data = sorted as CandlestickData[];
-            addToast(`Loaded ${data.length} real bars for ${selectedAsset.symbol}`, 'success');
-         } else {
-            throw new Error("Invalid or insufficient data length");
-         }
-      } catch (e) {
-         // Fallback to simulated data if real data fails
-         if (active) {
-            addToast(`Real data unavailable for ${selectedAsset.symbol} on this timeframe. Using simulated data.`, 'warning');
-            let count = Math.floor((end.getTime() - start.getTime()) / (tfMinutes * 60 * 1000));
-            if (count < 100) count = 100;
-            if (count > 10000) count = 10000;
-            
-            // Allow UI to paint loading state before synchronous heavy generation
-            await new Promise(resolve => setTimeout(resolve, 100));
-            
-            data = generateHistoricalData(count, selectedAsset.startPrice, start, tfMinutes);
-         }
+      
+      if (dataMode === 'REAL') {
+        try {
+           // Attempt to fetch real historical data
+           const tfParam = timeframe === '1D' ? '1d' : timeframe === '1h' ? '60m' : timeframe;
+           
+           const res = await fetch(`/api/historical?symbol=${selectedAsset.symbol}&start=${start.toISOString()}&end=${end.toISOString()}&interval=${tfParam}`);
+           if (!res.ok) {
+             const errorData = await res.json().catch(() => ({}));
+             throw new Error(errorData.error || "Failed to fetch real data");
+           }
+           
+           const json = await res.json();
+           if (active && Array.isArray(json) && json.length > 5) {
+              // Filter, sort, and dedup incoming data to prevent lightweight-charts crash
+              let clean = json.filter((item: any) => 
+                  item && 
+                  typeof item.time === 'number' && 
+                  item.open !== null && item.open !== undefined && !isNaN(Number(item.open)) &&
+                  item.high !== null && item.high !== undefined && !isNaN(Number(item.high)) &&
+                  item.low !== null && item.low !== undefined && !isNaN(Number(item.low)) &&
+                  item.close !== null && item.close !== undefined && !isNaN(Number(item.close))
+              );
+              let sorted = clean.sort((a: any, b: any) => a.time - b.time);
+              sorted = sorted.filter((item: any, pos: number, ary: any[]) => {
+                  return !pos || item.time > ary[pos - 1].time;
+              });
+              data = sorted as CandlestickData[];
+              if (data.length > 5) {
+                 addToast(`Loaded ${data.length} real historical candles for ${selectedAsset.symbol}`, 'success');
+              } else {
+                 throw new Error("No valid, non-empty historical data remains after filtering");
+              }
+           } else {
+              throw new Error("No historical data found for the selected range/asset");
+           }
+        } catch (e: any) {
+           if (active) {
+              addToast(`Real data query failed: ${e.message}. Using simulated data.`, 'warning');
+              addToast(`Tip: Lower timeframes (1m/5m/15m) are limited to recent days on free sources. Try shortening the range!`, 'info');
+              
+              let count = Math.min(2000, Math.floor((end.getTime() - start.getTime()) / (tfMinutes * 60 * 1000)));
+              if (count < 100) count = 200;
+              data = generateHistoricalData(count, selectedAsset.startPrice, start, tfMinutes);
+           }
+        }
+      } else {
+        // Simulated mode
+        if (active) {
+           let count = Math.floor((end.getTime() - start.getTime()) / (tfMinutes * 60 * 1000));
+           if (count < 100) count = 100;
+           if (count > 2000) count = 2000; // Cap to keep responsive
+           
+           // Allow UI to paint loading state
+           await new Promise(resolve => setTimeout(resolve, 50));
+           
+           data = generateHistoricalData(count, selectedAsset.startPrice, start, tfMinutes);
+           addToast(`Generated ${data.length} simulated candles for ${selectedAsset.symbol}`, 'success');
+        }
       }
 
       if (active && data.length > 0) {
         setHistoricalData(data);
-        setCurrentDataIndex(Math.min(100, data.length - 1));
+        // Start replay with a portion of the candles visible, and user replays the rest!
+        const initialVisibleCount = Math.min(100, Math.floor(data.length * 0.3));
+        setCurrentDataIndex(initialVisibleCount);
         setIsPlaying(false);
         setTrades([]);
 
@@ -829,7 +938,7 @@ export function BacktestReplay() {
     fetchData();
 
     return () => { active = false; };
-  }, [timeframe, startDate, endDate, selectedAsset]);
+  }, [timeframe, startDate, endDate, selectedAsset, dataMode]);
 
   // Initialize chart
   useEffect(() => {
@@ -949,6 +1058,8 @@ export function BacktestReplay() {
     return () => {
       isDisposed = true;
       resizeObserver.disconnect();
+      setChart(null);
+      setCandlestickSeries(null);
       try {
         newChart.remove();
       } catch (error) {
@@ -994,9 +1105,17 @@ export function BacktestReplay() {
        });
     };
 
-    chart.subscribeClick(handleClick);
+    try {
+      chart.subscribeClick(handleClick);
+    } catch (e) {
+      // Ignore
+    }
     return () => {
-       chart.unsubscribeClick(handleClick);
+       try {
+          chart.unsubscribeClick(handleClick);
+       } catch (e) {
+          // Ignore
+       }
     };
   }, [chart, candlestickSeries]);
 
@@ -1015,96 +1134,100 @@ export function BacktestReplay() {
   useEffect(() => {
     if (!candlestickSeries) return;
 
-    // Clear old price lines
-    priceLinesRef.current.forEach(line => {
-      try {
-        candlestickSeries.removePriceLine(line);
-      } catch (e) {
-        // ignore errors if line was already removed
-      }
-    });
-    priceLinesRef.current = [];
-
-    // Draw active trades and selected closed trade
-    trades.forEach(trade => {
-      if (trade.exitPrice && trade.id !== selectedTradeId) return; 
-      if (trade.symbol && trade.symbol !== selectedAsset.symbol) return;
-
-      const shortId = trade.id.substring(0, 4);
-
-      try {
-        const entryLine = candlestickSeries.createPriceLine({
-          price: trade.entryPrice,
-          color: trade.type === 'Long' ? '#10b981' : '#ef4444',
-          lineWidth: 2,
-          lineStyle: 0, // Solid line for entry
-          axisLabelVisible: true,
-          title: `${trade.type} Entry (${shortId})`,
-        });
-        priceLinesRef.current.push(entryLine);
-
-        if (trade.sl) {
-          const slLine = candlestickSeries.createPriceLine({
-            price: trade.sl,
-            color: '#f43f5e', // Rose
-            lineWidth: 2,
-            lineStyle: 1, // Dotted
-            axisLabelVisible: true,
-            title: `SL (${shortId})`,
-          });
-          priceLinesRef.current.push(slLine);
-        }
-
-        if (trade.tp) {
-          const tpLine = candlestickSeries.createPriceLine({
-            price: trade.tp,
-            color: '#10b981', // Emerald
-            lineWidth: 2,
-            lineStyle: 1, // Dotted
-            axisLabelVisible: true,
-            title: `TP (${shortId})`,
-          });
-          priceLinesRef.current.push(tpLine);
-        }
-      } catch (e) {
-         // ignore lightweight-charts disposed component errors
-      }
-    });
-
-    // Draw trade history markers
-    const markers: any[] = [];
-    if (showTradeHistory) {
-      trades.forEach(t => {
-        if (t.symbol && t.symbol !== selectedAsset.symbol) return;
-        if (t.exitPrice && t.exitTime) {
-          markers.push({
-            time: t.entryTime as Time,
-            position: t.type === 'Long' ? 'belowBar' : 'aboveBar',
-            color: t.type === 'Long' ? '#10b981' : '#ef4444',
-            shape: t.type === 'Long' ? 'arrowUp' : 'arrowDown',
-            text: `Entry ${t.type}`
-          });
-          markers.push({
-            time: t.exitTime as Time,
-            position: t.type === 'Long' ? 'aboveBar' : 'belowBar',
-            color: (t.pnl || 0) >= 0 ? '#10b981' : '#f43f5e',
-            shape: t.type === 'Long' ? 'arrowDown' : 'arrowUp', 
-            text: `Exit ${(t.pnl || 0) >= 0 ? 'Win' : 'Loss'}`
-          });
+    try {
+      // Clear old price lines
+      priceLinesRef.current.forEach(line => {
+        try {
+          candlestickSeries.removePriceLine(line);
+        } catch (e) {
+          // ignore errors if line was already removed
         }
       });
-      markers.sort((a, b) => (a.time as number) - (b.time as number));
-    }
-    if (candlestickSeries) {
-      try {
-        if (!markersPluginRef.current) {
-          markersPluginRef.current = createSeriesMarkers(candlestickSeries, markers);
-        } else {
-          markersPluginRef.current.setMarkers(markers);
+      priceLinesRef.current = [];
+
+      // Draw active trades and selected closed trade
+      trades.forEach(trade => {
+        if (trade.exitPrice && trade.id !== selectedTradeId) return; 
+        if (trade.symbol && trade.symbol !== selectedAsset.symbol) return;
+
+        const shortId = trade.id.substring(0, 4);
+
+        try {
+          const entryLine = candlestickSeries.createPriceLine({
+            price: trade.entryPrice,
+            color: trade.type === 'Long' ? '#10b981' : '#ef4444',
+            lineWidth: 2,
+            lineStyle: 0, // Solid line for entry
+            axisLabelVisible: true,
+            title: `${trade.type} Entry (${shortId})`,
+          });
+          priceLinesRef.current.push(entryLine);
+
+          if (trade.sl) {
+            const slLine = candlestickSeries.createPriceLine({
+              price: trade.sl,
+              color: '#f43f5e', // Rose
+              lineWidth: 2,
+              lineStyle: 1, // Dotted
+              axisLabelVisible: true,
+              title: `SL (${shortId})`,
+            });
+            priceLinesRef.current.push(slLine);
+          }
+
+          if (trade.tp) {
+            const tpLine = candlestickSeries.createPriceLine({
+              price: trade.tp,
+              color: '#10b981', // Emerald
+              lineWidth: 2,
+              lineStyle: 1, // Dotted
+              axisLabelVisible: true,
+              title: `TP (${shortId})`,
+            });
+            priceLinesRef.current.push(tpLine);
+          }
+        } catch (e) {
+           // ignore lightweight-charts disposed component errors
         }
-      } catch (e) {
-        // Ignore lightweight-charts disposed component error
+      });
+
+      // Draw trade history markers
+      const markers: any[] = [];
+      if (showTradeHistory) {
+        trades.forEach(t => {
+          if (t.symbol && t.symbol !== selectedAsset.symbol) return;
+          if (t.exitPrice && t.exitTime) {
+            markers.push({
+              time: t.entryTime as Time,
+              position: t.type === 'Long' ? 'belowBar' : 'aboveBar',
+              color: t.type === 'Long' ? '#10b981' : '#ef4444',
+              shape: t.type === 'Long' ? 'arrowUp' : 'arrowDown',
+              text: `Entry ${t.type}`
+            });
+            markers.push({
+              time: t.exitTime as Time,
+              position: t.type === 'Long' ? 'aboveBar' : 'belowBar',
+              color: (t.pnl || 0) >= 0 ? '#10b981' : '#f43f5e',
+              shape: t.type === 'Long' ? 'arrowDown' : 'arrowUp', 
+              text: `Exit ${(t.pnl || 0) >= 0 ? 'Win' : 'Loss'}`
+            });
+          }
+        });
+        markers.sort((a, b) => (a.time as number) - (b.time as number));
       }
+      if (candlestickSeries) {
+        try {
+          if (!markersPluginRef.current) {
+            markersPluginRef.current = createSeriesMarkers(candlestickSeries, markers);
+          } else {
+            markersPluginRef.current.setMarkers(markers);
+          }
+        } catch (e) {
+          // Ignore lightweight-charts disposed component error
+        }
+      }
+    } catch (outerError) {
+      // Ignore outer errors if the series gets disposed
     }
   }, [trades, candlestickSeries, showTradeHistory, selectedAsset.symbol, selectedTradeId]);
 
@@ -1333,31 +1456,35 @@ export function BacktestReplay() {
   useEffect(() => {
     if (!candlestickSeries) return;
 
-    if (slLineRef.current) { candlestickSeries.removePriceLine(slLineRef.current); slLineRef.current = null; }
-    if (tpLineRef.current) { candlestickSeries.removePriceLine(tpLineRef.current); tpLineRef.current = null; }
+    try {
+      if (slLineRef.current) { candlestickSeries.removePriceLine(slLineRef.current); slLineRef.current = null; }
+      if (tpLineRef.current) { candlestickSeries.removePriceLine(tpLineRef.current); tpLineRef.current = null; }
 
-    const selectedTrade = trades.find(t => t.id === selectedTradeId);
-    if (selectedTrade) {
-      if (selectedTrade.sl) {
-        slLineRef.current = candlestickSeries.createPriceLine({
-          price: selectedTrade.sl,
-          color: '#EF4444',
-          lineWidth: 2,
-          lineStyle: 2,
-          axisLabelVisible: true,
-          title: 'SL',
-        });
+      const selectedTrade = trades.find(t => t.id === selectedTradeId);
+      if (selectedTrade) {
+        if (selectedTrade.sl) {
+          slLineRef.current = candlestickSeries.createPriceLine({
+            price: selectedTrade.sl,
+            color: '#EF4444',
+            lineWidth: 2,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: 'SL',
+          });
+        }
+        if (selectedTrade.tp) {
+          tpLineRef.current = candlestickSeries.createPriceLine({
+            price: selectedTrade.tp,
+            color: '#10B981',
+            lineWidth: 2,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: 'TP',
+          });
+        }
       }
-      if (selectedTrade.tp) {
-        tpLineRef.current = candlestickSeries.createPriceLine({
-          price: selectedTrade.tp,
-          color: '#10B981',
-          lineWidth: 2,
-          lineStyle: 2,
-          axisLabelVisible: true,
-          title: 'TP',
-        });
-      }
+    } catch (e) {
+      // Ignore disposed series errors
     }
   }, [selectedTradeId, trades, candlestickSeries]);
 
@@ -1416,6 +1543,78 @@ export function BacktestReplay() {
     return acc + pnl;
   }, 0);
 
+  const handleExportCSV = () => {
+    if (trades.length === 0) {
+      alert("No trades recorded yet in this session.");
+      return;
+    }
+    
+    const headers = [
+      'Trade ID', 'Symbol', 'Type', 'Entry Price', 'Exit Price', 
+      'SL', 'TP', 'Quantity', 'Commission', 'PnL', 
+      'Entry Time', 'Exit Time', 'Duration (sec)', 'Status'
+    ];
+
+    const rows = trades.map(t => {
+      const isWin = t.pnl !== undefined ? t.pnl >= 0 : false;
+      const status = t.exitPrice === undefined ? 'Open' : (isWin ? 'Win' : 'Loss');
+      const duration = t.exitTime && t.entryTime ? (t.exitTime - t.entryTime) : '';
+      
+      return [
+        t.id,
+        t.symbol,
+        t.type,
+        t.entryPrice,
+        t.exitPrice !== undefined ? t.exitPrice : '',
+        t.sl !== undefined ? t.sl : '',
+        t.tp !== undefined ? t.tp : '',
+        t.quantity !== undefined ? t.quantity : 1,
+        t.commission !== undefined ? t.commission : 0,
+        t.pnl !== undefined ? t.pnl.toFixed(2) : '',
+        `"${new Date(t.entryTime * 1000).toLocaleString()}"`,
+        t.exitTime ? `"${new Date(t.exitTime * 1000).toLocaleString()}"` : '',
+        duration,
+        status
+      ];
+    });
+
+    const totalTrades = trades.length;
+    const closed = trades.filter(t => t.exitPrice !== undefined);
+    const won = closed.filter(t => (t.pnl || 0) > 0).length;
+    const lost = closed.filter(t => (t.pnl || 0) < 0).length;
+    const winRate = closed.length > 0 ? (won / closed.length) * 100 : 0;
+    const totalPnL = closed.reduce((sum, t) => sum + (t.pnl || 0), 0);
+    
+    const summaryLines = [
+      'PERFORMANCE SUMMARY',
+      'Metric,Value',
+      `Total Trades,${totalTrades}`,
+      `Closed Trades,${closed.length}`,
+      `Winning Trades,${won}`,
+      `Losing Trades,${lost}`,
+      `Win Rate (%),${winRate.toFixed(2)}%`,
+      `Total Net PnL ($),${totalPnL.toFixed(2)}`,
+      `Final Balance ($),${balance.toFixed(2)}`,
+      '' // empty line
+    ];
+
+    const logsLines = [
+      'TRADE LOGS',
+      headers.join(','),
+      ...rows.map(r => r.join(','))
+    ];
+
+    const csvString = [...summaryLines, ...logsLines].join('\n');
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `Backtest_Replay_Report_${selectedAsset.symbol}_${new Date().toISOString().substring(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="flex flex-col h-full space-y-4 font-sans max-w-[1600px] mx-auto animate-in fade-in duration-500">
       <header className="flex justify-between items-end">
@@ -1428,6 +1627,35 @@ export function BacktestReplay() {
         </div>
         
         <div className="flex items-center space-x-4">
+          <div className="glass-panel px-3 py-1.5 border border-indigo-500/20 bg-indigo-500/5 flex items-center space-x-2 rounded-lg">
+            <span className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider">Engine:</span>
+            <div className="flex rounded-md bg-black/40 p-0.5">
+              <button
+                onClick={() => handleDataModeChange('REAL')}
+                className={clsx(
+                  "px-2.5 py-1 text-xs font-semibold rounded-sm transition-all",
+                  dataMode === 'REAL' 
+                    ? "bg-indigo-600 text-white shadow-md" 
+                    : "text-gray-400 hover:text-white"
+                )}
+                title="Use real-world historical market prices"
+              >
+                Real Market
+              </button>
+              <button
+                onClick={() => handleDataModeChange('SIMULATED')}
+                className={clsx(
+                  "px-2.5 py-1 text-xs font-semibold rounded-sm transition-all",
+                  dataMode === 'SIMULATED' 
+                    ? "bg-indigo-600 text-white shadow-md" 
+                    : "text-gray-400 hover:text-white"
+                )}
+                title="Generate custom Brownian motion simulation"
+              >
+                Simulated
+              </button>
+            </div>
+          </div>
           <LiveTicker asset={selectedAsset} />
           <div className="glass-panel px-4 py-2 border border-gray-100 dark:border-white/5 flex space-x-6">
             <div className="flex flex-col">
@@ -1499,7 +1727,7 @@ export function BacktestReplay() {
                  {(Object.keys(TIMEFRAMES) as Timeframe[]).map(tf => (
                    <button
                      key={tf}
-                     onClick={() => setTimeframe(tf)}
+                     onClick={() => handleTimeframeChange(tf)}
                      className={clsx(
                        "px-2 py-0.5 text-xs font-mono font-bold rounded transition-colors",
                        timeframe === tf ? "bg-indigo-500/20 text-indigo-400" : "text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:text-white hover:bg-white dark:bg-white/5 shadow-sm dark:shadow-none"
@@ -1528,6 +1756,18 @@ export function BacktestReplay() {
                    style={{ colorScheme: 'dark' }}
                    title="End Date"
                  />
+                 <button 
+                   onClick={() => {
+                     const rec = getRecommendedDates(timeframe, dataMode);
+                     setStartDate(rec.startDate);
+                     setEndDate(rec.endDate);
+                     addToast("Reset dates to recommended optimal window.", "info");
+                   }}
+                   className="p-1 hover:bg-white/10 rounded text-gray-400 hover:text-white transition-colors flex items-center justify-center"
+                   title="Reset to recommended date range for optimal API loading"
+                 >
+                   <RefreshCw size={12} />
+                 </button>
                </div>
              </div>
 
@@ -1710,7 +1950,7 @@ export function BacktestReplay() {
                 <div className="flex items-center px-1">
                   <select 
                     value={timeframe} 
-                    onChange={(e) => setTimeframe(e.target.value as Timeframe)}
+                    onChange={(e) => handleTimeframeChange(e.target.value as Timeframe)}
                     className="bg-transparent text-sm font-bold text-gray-700 dark:text-gray-300 focus:outline-none focus:text-blue-500 hover:text-blue-500 cursor-pointer appearance-none px-2"
                   >
                     {(Object.keys(TIMEFRAMES) as Timeframe[]).map(tf => (
@@ -2020,7 +2260,19 @@ export function BacktestReplay() {
           </div>
 
           <div className="flex items-center justify-between border-t border-gray-200 dark:border-white/10 pt-4 mb-4">
-            <h2 className="font-semibold text-lg text-gray-900 dark:text-white">Closed History</h2>
+            <div className="flex items-center space-x-2">
+              <h2 className="font-semibold text-lg text-gray-900 dark:text-white">Closed History</h2>
+              {trades.length > 0 && (
+                <button
+                  onClick={handleExportCSV}
+                  className="p-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 hover:text-indigo-300 rounded-lg transition-all flex items-center space-x-1 text-[11px] font-bold cursor-pointer"
+                  title="Export simulation results and trade logs as CSV"
+                >
+                  <Download size={13} />
+                  <span>CSV</span>
+                </button>
+              )}
+            </div>
             <select
               value={closedTradeFilter}
               onChange={(e) => setClosedTradeFilter(e.target.value as any)}
@@ -2252,7 +2504,7 @@ export function BacktestReplay() {
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-gray-500">Timeframe</label>
                     <select 
-                      value={timeframe} onChange={e => setTimeframe(e.target.value as Timeframe)}
+                      value={timeframe} onChange={e => handleTimeframeChange(e.target.value as Timeframe)}
                       className="w-full px-4 py-3 bg-gray-50 dark:bg-[#1a1a1c] border border-gray-200 dark:border-white/10 rounded-xl text-sm dark:text-white font-bold"
                     >
                       {(Object.keys(TIMEFRAMES) as Timeframe[]).map(tf => (

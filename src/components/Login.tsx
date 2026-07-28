@@ -1,17 +1,19 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
-import { LogIn, Key, Mail, Lock, CheckCircle2 } from "lucide-react";
+import { LogIn, Key, Mail, Lock, CheckCircle2, User } from "lucide-react";
 import { Logo } from "./Logo";
 import { loginWithGoogle, auth } from "../lib/firebase";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  updateProfile,
 } from "firebase/auth";
 
 export function Login() {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<React.ReactNode>("");
   const [loading, setLoading] = useState(false);
 
@@ -24,7 +26,18 @@ export function Login() {
       if (isLogin) {
         await signInWithEmailAndPassword(auth, email, password);
       } else {
-        await createUserWithEmailAndPassword(auth, email, password);
+        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        if (userCredential.user) {
+          await updateProfile(userCredential.user, {
+            displayName: displayName.trim() || "Trader"
+          });
+          localStorage.setItem('tradewhale_cached_user', JSON.stringify({
+            uid: userCredential.user.uid,
+            email: userCredential.user.email || '',
+            displayName: displayName.trim() || 'Trader',
+          }));
+          window.dispatchEvent(new Event('auth_state_changed'));
+        }
       }
     } catch (err: any) {
       console.error(err);
@@ -188,6 +201,25 @@ export function Login() {
           onSubmit={handleEmailAuth}
           className="relative z-10 w-full space-y-4"
         >
+          {!isLogin && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider ml-1">
+                Full Name
+              </label>
+              <div className="relative">
+                <User className="absolute left-3 top-3 w-5 h-5 text-gray-400 dark:text-gray-500" />
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Your Name"
+                  className="w-full bg-white/60 dark:bg-black/40 backdrop-blur-md border border-gray-200 dark:border-white/10 rounded-xl py-3 pl-10 pr-4 text-gray-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all font-sans"
+                  required={!isLogin}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1">
             <label className="text-xs font-bold text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider ml-1">
               Email

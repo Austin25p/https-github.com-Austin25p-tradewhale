@@ -18,7 +18,10 @@ import { TasksManager } from './components/TasksManager';
 import { AnimatedBackground } from './components/AnimatedBackground';
 import { Login } from './components/Login';
 import { BacktestReplay } from './components/BacktestReplay';
-import { SMCDashboard } from './components/SMCDashboard';
+import { BotBuilder } from './components/BotBuilder';
+import { AIAnalyst } from './components/AIAnalyst';
+import { Orderflow } from './components/Orderflow';
+import { PremiumHub } from './components/PremiumHub';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from './components/AuthProvider';
 import { useFirestore } from './lib/useFirestore';
@@ -175,7 +178,7 @@ export default function App() {
                  </motion.div>
                )}
                </AnimatePresence>
-               {['dashboard', 'connections', 'tasks', 'strategy-analytics', 'markets', 'market-news', 'whale-algo', 'sessions', 'prop-firm', 'calendar', 'trade-review', 'activity-log', 'replay', 'simulator', 'calculator', 'ai-coach', 'settings'].map((view) => (
+               {['dashboard', 'connections', 'tasks', 'strategy-analytics', 'markets', 'orderflow', 'market-news', 'whale-algo', 'sessions', 'prop-firm', 'calendar', 'trade-review', 'activity-log', 'replay', 'simulator', 'calculator', 'ai-coach', 'ai-analyst', 'settings'].map((view) => (
                  <button 
                   key={view}
                   onClick={() => {
@@ -233,8 +236,11 @@ export default function App() {
               {currentView === 'simulator' && <Simulator trades={trades} />}
               {currentView === 'calculator' && <Calculator />}
               {currentView === 'ai-coach' && <AICoach trades={trades} />}
-              {currentView === 'whale-algo' && <SMCDashboard />}
+              {currentView === 'whale-algo' && <BotBuilder />}
+              {currentView === 'orderflow' && <Orderflow />}
+              {currentView === 'ai-analyst' && <AIAnalyst />}
               {currentView === 'settings' && <Settings />}
+              {currentView === 'premium' && <PremiumHub activeAsset="BTC/USDT" />}
             </motion.div>
           </AnimatePresence>
         </div>

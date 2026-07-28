@@ -18,7 +18,7 @@ interface TopBarProps {
 
 export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProps) {
   const { theme, toggleTheme } = useTheme();
-  const { user } = useAuth();
+  const { user, isPremium, premiumPlan } = useAuth();
   const { tasks } = useFirestore();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
@@ -83,10 +83,23 @@ export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProp
           </span>
         )}
 
-        <button className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-[13px] font-semibold text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors border border-blue-200 dark:border-blue-500/30 shadow-sm">
-          <Hexagon size={14} className="fill-blue-100 dark:fill-blue-500/20" />
-          <span>Go Pro</span>
-        </button>
+        {isPremium ? (
+          <button 
+            onClick={() => onSetView('premium')}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 hover:bg-amber-500/25 transition-all border border-amber-500/30 shadow-[0_0_12px_rgba(245,158,11,0.15)] uppercase tracking-wider"
+          >
+            <span className="text-amber-400 animate-pulse font-bold">★</span>
+            <span>VIP {premiumPlan === 'lifetime' ? 'Lifetime' : premiumPlan === '1year' ? 'Annual' : 'Quarterly'}</span>
+          </button>
+        ) : (
+          <button 
+            onClick={() => onSetView('premium')}
+            className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-[13px] font-semibold text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors border border-blue-200 dark:border-blue-500/30 shadow-sm"
+          >
+            <Hexagon size={14} className="fill-blue-100 dark:fill-blue-500/20" />
+            <span>Go Pro</span>
+          </button>
+        )}
         
         <div className="relative">
           <button 

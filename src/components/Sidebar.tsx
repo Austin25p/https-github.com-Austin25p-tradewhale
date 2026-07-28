@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Calendar, Search, Lightbulb, PlaySquare, Calculator as CalcIcon, LineChart, Globe, Target, Award, Activity, Newspaper, ListTodo, ChevronRight, ChevronDown, BookOpen, Clock, Bot, Repeat, Layers, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, Calendar, Search, Lightbulb, PlaySquare, Calculator as CalcIcon, LineChart, Globe, Target, Award, Activity, Newspaper, ListTodo, ChevronRight, ChevronDown, BookOpen, Clock, Bot, Repeat, Layers, AlertTriangle, Sparkles, Flame } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'motion/react';
 import { useHaptic } from '../lib/haptic';
 
-export type View = 'dashboard' | 'connections' | 'markets' | 'market-news' | 'sessions' | 'prop-firm' | 'strategy-analytics' | 'calendar' | 'trade-review' | 'simulator' | 'replay' | 'calculator' | 'ai-coach' | 'settings' | 'activity-log' | 'tasks' | 'whale-algo';
+export type View = 'dashboard' | 'connections' | 'markets' | 'market-news' | 'sessions' | 'prop-firm' | 'strategy-analytics' | 'calendar' | 'trade-review' | 'simulator' | 'replay' | 'calculator' | 'ai-coach' | 'settings' | 'activity-log' | 'tasks' | 'whale-algo' | 'ai-analyst' | 'orderflow' | 'premium';
 
 interface SidebarProps {
   currentView: View;
@@ -15,7 +15,7 @@ interface SidebarProps {
 export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
   const haptic = useHaptic();
   
-  const [expandedSections, setExpandedSections] = useState<string[]>(['dashboard', 'journal', 'tools', 'ai']);
+  const [expandedSections, setExpandedSections] = useState<string[]>(['dashboard', 'journal', 'tools', 'ai', 'membership']);
   const [currentDrawdown] = useState(5.2);
   const [drawdownThreshold] = useState(5.0);
   const [warnAck, setWarnAck] = useState(false);
@@ -51,7 +51,8 @@ export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
       id: 'tools',
       label: 'Markets & Tools',
       items: [
-        { id: 'whale-algo', label: 'Whale Algo', icon: Layers },
+        { id: 'whale-algo', label: 'Whale Bot Builder', icon: Bot },
+        { id: 'orderflow', label: 'Orderflow DOM', icon: Flame },
         { id: 'sessions', label: 'Market Sessions', icon: Globe },
         { id: 'markets', label: 'Live Markets', icon: LineChart },
         { id: 'market-news', label: 'Market News', icon: Newspaper },
@@ -65,6 +66,14 @@ export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
       label: 'AI Features',
       items: [
         { id: 'ai-coach', label: 'AI Coach', icon: Bot },
+        { id: 'ai-analyst', label: 'AI Chart Analyst', icon: Sparkles },
+      ]
+    },
+    {
+      id: 'membership',
+      label: 'VIP Membership',
+      items: [
+        { id: 'premium', label: 'Premium VIP Hub', icon: Sparkles },
       ]
     }
   ] as const;
