@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db, auth } from './firebase';
-import { Trade, DailySentiment, Task, StrategyProfile } from './types';
+import { Trade, DailySentiment, Task, StrategyProfile, PriceAlert } from './types';
 import { onAuthStateChanged } from 'firebase/auth';
 import { INITIAL_MOCK_TRADES, INITIAL_MOCK_SENTIMENTS, INITIAL_MOCK_TASKS, INITIAL_MOCK_STRATEGY_PROFILES } from './mockData';
 
@@ -11,6 +11,7 @@ export function useFirestore() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [smcSettings, setSmcSettings] = useState<{ activeAsset: string, activeTimeframe: string } | null>(null);
   const [strategyProfiles, setStrategyProfiles] = useState<StrategyProfile[]>([]);
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -19,6 +20,7 @@ export function useFirestore() {
     let unsubscribeTasks: () => void;
     let unsubscribeSmc: () => void;
     let unsubscribeProfiles: () => void;
+    let unsubscribeAlerts: () => void;
 
     const handleAuthChange = async (currentUser: any, isGuest: boolean) => {
       // Cleanup all existing listeners first
@@ -27,6 +29,7 @@ export function useFirestore() {
       if (unsubscribeTasks) unsubscribeTasks();
       if (unsubscribeSmc) unsubscribeSmc();
       if (unsubscribeProfiles) unsubscribeProfiles();
+      if (unsubscribeAlerts) unsubscribeAlerts();
 
       if (isGuest) {
         setLoading(true);
@@ -72,6 +75,13 @@ export function useFirestore() {
           localStorage.setItem('tradewhale_guest_strategy_profiles', JSON.stringify(INITIAL_MOCK_STRATEGY_PROFILES));
         }
 
+        const localAlerts = localStorage.getItem('tradewhale_guest_price_alerts');
+        if (localAlerts) {
+          setPriceAlerts(JSON.parse(localAlerts));
+        } else {
+          setPriceAlerts([]);
+        }
+
         setLoading(false);
       } else if (currentUser) {
         // --- FIREBASE SYNC ADAPTER ---
@@ -113,10 +123,17 @@ export function useFirestore() {
           setStrategyProfiles(INITIAL_MOCK_STRATEGY_PROFILES);
         }
 
+        const cachedAlerts = localStorage.getItem(`tradewhale_cache_alerts_${currentUser.uid}`);
+        if (cachedAlerts) {
+          try { setPriceAlerts(JSON.parse(cachedAlerts)); } catch (e) { setPriceAlerts([]); }
+        } else {
+          setPriceAlerts([]);
+        }
+
         let fetchesComplete = 0;
         const checkReady = () => {
           fetchesComplete++;
-          if (fetchesComplete >= 5) setLoading(false);
+          if (fetchesComplete >= 6) setLoading(false);
         };
 
         const smcRef = doc(db, `users/${currentUser.uid}/smc_settings/default`);
@@ -207,6 +224,31 @@ export function useFirestore() {
           checkReady();
         });
 
+        const alertsRef = collection(db, `users/${currentUser.uid}/price_alerts`);
+        unsubscribeAlerts = onSnapshot(query(alertsRef, where('userId', '==', currentUser.uid)), (snapshot) => {
+          const fetchedAlerts: PriceAlert[] = [];
+          snapshot.forEach((d) => {
+            const data = d.data();
+            fetchedAlerts.push({
+              id: d.id,
+              userId: data.userId,
+              symbol: data.symbol,
+              condition: data.condition as 'above' | 'below',
+              targetPrice: Number(data.targetPrice || 0),
+              isTriggered: !!data.isTriggered,
+              notes: data.notes || '',
+              createdAt: data.createdAt?.toDate()?.toISOString() || data.createdAt,
+              updatedAt: data.updatedAt?.toDate()?.toISOString() || data.updatedAt,
+            } as PriceAlert);
+          });
+          setPriceAlerts(fetchedAlerts);
+          localStorage.setItem(`tradewhale_cache_alerts_${currentUser.uid}`, JSON.stringify(fetchedAlerts));
+          checkReady();
+        }, (error) => {
+          console.warn("Firestore price alerts listener error, using cache:", error);
+          checkReady();
+        });
+
       } else {
         setTrades([]);
         setSentiments({});
@@ -260,6 +302,7 @@ export function useFirestore() {
       if (unsubscribeTasks) unsubscribeTasks();
       if (unsubscribeSmc) unsubscribeSmc();
       if (unsubscribeProfiles) unsubscribeProfiles();
+      if (unsubscribeAlerts) unsubscribeAlerts();
     };
   }, []);
 
@@ -702,6 +745,104 @@ export function useFirestore() {
     }
   };
 
+  const addPriceAlert = async (alert: PriceAlert) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localAlerts = localStorage.getItem('tradewhale_guest_price_alerts');
+      const alertsList: PriceAlert[] = localAlerts ? JSON.parse(localAlerts) : [];
+      const updated = [alert, ...alertsList];
+      setPriceAlerts(updated);
+      localStorage.setItem('tradewhale_guest_price_alerts', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setPriceAlerts((prev) => {
+      const updated = [alert, ...prev.filter(a => a.id !== alert.id)];
+      localStorage.setItem(`tradewhale_cache_alerts_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const alertRef = doc(db, `users/${auth.currentUser.uid}/price_alerts`, alert.id);
+        await setDoc(alertRef, {
+          ...alert,
+          userId: auth.currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        console.warn("Firestore write price alert deferred:", error);
+      }
+    }
+  };
+
+  const updatePriceAlert = async (id: string, updates: Partial<PriceAlert>) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localAlerts = localStorage.getItem('tradewhale_guest_price_alerts');
+      const alertsList: PriceAlert[] = localAlerts ? JSON.parse(localAlerts) : [];
+      const updated = alertsList.map(a => a.id === id ? { ...a, ...updates, updatedAt: new Date().toISOString() } : a);
+      setPriceAlerts(updated);
+      localStorage.setItem('tradewhale_guest_price_alerts', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setPriceAlerts((prev) => {
+      const updated = prev.map(a => a.id === id ? { ...a, ...updates, updatedAt: new Date().toISOString() } : a);
+      localStorage.setItem(`tradewhale_cache_alerts_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const alertRef = doc(db, `users/${auth.currentUser.uid}/price_alerts`, id);
+        await updateDoc(alertRef, {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        console.warn("Firestore update price alert deferred:", error);
+      }
+    }
+  };
+
+  const deletePriceAlert = async (id: string) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localAlerts = localStorage.getItem('tradewhale_guest_price_alerts');
+      const alertsList: PriceAlert[] = localAlerts ? JSON.parse(localAlerts) : [];
+      const updated = alertsList.filter(a => a.id !== id);
+      setPriceAlerts(updated);
+      localStorage.setItem('tradewhale_guest_price_alerts', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setPriceAlerts((prev) => {
+      const updated = prev.filter(a => a.id !== id);
+      localStorage.setItem(`tradewhale_cache_alerts_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const alertRef = doc(db, `users/${auth.currentUser.uid}/price_alerts`, id);
+        await deleteDoc(alertRef);
+      } catch (error) {
+        console.warn("Firestore delete price alert deferred:", error);
+      }
+    }
+  };
+
   return {
     trades,
     sentiments,
@@ -709,6 +850,7 @@ export function useFirestore() {
     smcSettings,
     strategySettings: smcSettings,
     strategyProfiles,
+    priceAlerts,
     loading,
     addTrade,
     updateTrade,
@@ -722,6 +864,9 @@ export function useFirestore() {
     addStrategyProfile,
     updateStrategyProfile,
     deleteStrategyProfile,
-    activateStrategyProfile
+    activateStrategyProfile,
+    addPriceAlert,
+    updatePriceAlert,
+    deletePriceAlert
   };
 }

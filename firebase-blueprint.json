@@ -93,6 +93,22 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["userId", "profileName", "conceptType", "entryConditions", "exitConditions", "riskRewardRatio", "riskPerTradePercent", "maxDailyDrawdown", "isActive"]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "User's custom price alert triggers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "symbol": { "type": "string" },
+        "condition": { "type": "string", "enum": ["above", "below"] },
+        "targetPrice": { "type": "number" },
+        "isTriggered": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "notes": { "type": "string" }
+      },
+      "required": ["userId", "symbol", "condition", "targetPrice", "isTriggered", "createdAt"]
     }
   },
   "firestore": {
@@ -115,6 +131,10 @@
     "/users/{userId}/strategy_profiles/{profileId}": {
       "schema": { "$ref": "#/entities/StrategyProfile" },
       "description": "User's strategy profiles."
+    },
+    "/users/{userId}/price_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "User's custom price alerts."
     }
   }
 }

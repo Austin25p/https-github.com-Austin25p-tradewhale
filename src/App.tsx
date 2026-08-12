@@ -22,6 +22,7 @@ import { BotBuilder } from './components/BotBuilder';
 import { AIAnalyst } from './components/AIAnalyst';
 import { Orderflow } from './components/Orderflow';
 import { PremiumHub } from './components/PremiumHub';
+import { PriceAlerts } from './components/PriceAlerts';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from './components/AuthProvider';
 import { useFirestore } from './lib/useFirestore';
@@ -53,7 +54,7 @@ export default function App() {
     setExpiryWarningDismissed(false);
   }, [premiumPlan, premiumActivatedAt]);
   
-  const { trades, sentiments, tasks, loading, addTrade, updateTrade, deleteTrade, addTask, updateTask, deleteTask } = useFirestore();
+  const { trades, sentiments, tasks, priceAlerts, loading, addTrade, updateTrade, deleteTrade, addTask, updateTask, deleteTask, addPriceAlert, updatePriceAlert, deletePriceAlert } = useFirestore();
 
   useEffect(() => {
     const handleGlobalClick = (e: MouseEvent) => {
@@ -341,6 +342,14 @@ export default function App() {
               {currentView === 'ai-analyst' && <AIAnalyst />}
               {currentView === 'settings' && <Settings />}
               {currentView === 'premium' && <PremiumHub activeAsset="BTC/USDT" />}
+              {currentView === 'price-alerts' && (
+                <PriceAlerts 
+                  priceAlerts={priceAlerts} 
+                  addPriceAlert={addPriceAlert} 
+                  updatePriceAlert={updatePriceAlert} 
+                  deletePriceAlert={deletePriceAlert} 
+                />
+              )}
             </motion.div>
           </AnimatePresence>
         </div>

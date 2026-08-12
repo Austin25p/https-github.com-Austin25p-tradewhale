@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Calendar, Search, Lightbulb, PlaySquare, Calculator as CalcIcon, LineChart, Globe, Target, Award, Activity, Newspaper, ListTodo, ChevronRight, ChevronDown, BookOpen, Clock, Bot, Repeat, Layers, AlertTriangle, Sparkles, Flame } from 'lucide-react';
+import { LayoutDashboard, Calendar, Search, Lightbulb, PlaySquare, Calculator as CalcIcon, LineChart, Globe, Target, Award, Activity, Newspaper, ListTodo, ChevronRight, ChevronDown, BookOpen, Clock, Bot, Repeat, Layers, AlertTriangle, Sparkles, Flame, Bell } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'motion/react';
 import { useHaptic } from '../lib/haptic';
 
-export type View = 'dashboard' | 'connections' | 'markets' | 'market-news' | 'sessions' | 'prop-firm' | 'strategy-analytics' | 'calendar' | 'trade-review' | 'simulator' | 'replay' | 'calculator' | 'ai-coach' | 'settings' | 'activity-log' | 'tasks' | 'whale-algo' | 'ai-analyst' | 'orderflow' | 'premium';
+export type View = 'dashboard' | 'connections' | 'markets' | 'market-news' | 'sessions' | 'prop-firm' | 'strategy-analytics' | 'calendar' | 'trade-review' | 'simulator' | 'replay' | 'calculator' | 'ai-coach' | 'settings' | 'activity-log' | 'tasks' | 'whale-algo' | 'ai-analyst' | 'orderflow' | 'premium' | 'price-alerts';
 
 interface SidebarProps {
   currentView: View;
@@ -41,6 +41,7 @@ export const MENU_SECTIONS = [
       { id: 'orderflow', label: 'Orderflow DOM', icon: Flame },
       { id: 'sessions', label: 'Market Sessions', icon: Globe },
       { id: 'markets', label: 'Live Markets', icon: LineChart },
+      { id: 'price-alerts', label: 'Price Alerts', icon: Bell },
       { id: 'market-news', label: 'Market News', icon: Newspaper },
       { id: 'calculator', label: 'Calculators', icon: CalcIcon },
       { id: 'simulator', label: 'What-If Simulator', icon: Repeat },

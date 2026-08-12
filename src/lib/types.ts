@@ -64,3 +64,15 @@ export interface StrategyProfile {
   updatedAt: string;
 }
 
+export interface PriceAlert {
+  id: string;
+  userId: string;
+  symbol: string;
+  condition: 'above' | 'below';
+  targetPrice: number;
+  isTriggered: boolean;
+  createdAt: string;
+  updatedAt?: string;
+  notes?: string;
+}
+

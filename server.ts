@@ -32,10 +32,14 @@ try {
 
 // Initialize Firebase Admin SDK safely
 try {
-  admin.initializeApp({
-    projectId: projectId
-  });
-  console.log(`Firebase Admin initialized successfully with Project ID: ${projectId}`);
+  if (admin.apps.length === 0) {
+    admin.initializeApp({
+      projectId: projectId
+    });
+    console.log(`Firebase Admin initialized successfully with Project ID: ${projectId}`);
+  } else {
+    console.log("Firebase Admin already initialized.");
+  }
 } catch (e) {
   console.warn("Firebase Admin SDK initialization warning/fallback:", e);
 }

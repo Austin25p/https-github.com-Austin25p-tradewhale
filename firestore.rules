@@ -84,6 +84,18 @@ service cloud.firestore {
              ( !('notes' in data) || (data.notes is string && data.notes.size() <= 2000) );
     }
 
+    function isValidPriceAlert(data) {
+      return data.keys().hasAll(['userId', 'symbol', 'condition', 'targetPrice', 'isTriggered', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.symbol is string && data.symbol.size() <= 20 &&
+             data.condition is string && (data.condition == 'above' || data.condition == 'below') &&
+             data.targetPrice is number &&
+             data.isTriggered is bool &&
+             data.createdAt is string && data.createdAt.size() <= 100 &&
+             ( !('notes' in data) || (data.notes is string && data.notes.size() <= 2000) ) &&
+             ( !('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 100) );
+    }
+
     function isValidUserSettings(data) {
       return ( !('onboardingCompleted' in data) || data.onboardingCompleted is bool ) &&
              ( !('tradingTypes' in data) || data.tradingTypes is list ) &&
@@ -237,6 +249,29 @@ service cloud.firestore {
                          ]);
                          
         allow delete: if isSignedIn() && userId == request.auth.uid && isValidId(profileId) && resource.data.userId == request.auth.uid;
+      }
+
+      match /price_alerts/{alertId} {
+        allow get: if isSignedIn() && userId == request.auth.uid && isValidId(alertId);
+        allow list: if isSignedIn() && userId == request.auth.uid;
+        
+        allow create: if isSignedIn() && 
+                          userId == request.auth.uid && 
+                          isValidId(alertId) && 
+                          isValidPriceAlert(incoming());
+        
+        allow update: if isSignedIn() && 
+                          userId == request.auth.uid && 
+                          isValidId(alertId) && 
+                          resource.data.userId == request.auth.uid &&
+                          isValidPriceAlert(incoming()) && 
+                          incoming().userId == existing().userId &&
+                          ( !('createdAt' in existing()) || incoming().createdAt == existing().createdAt ) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'symbol', 'condition', 'targetPrice', 'isTriggered', 'notes', 'updatedAt'
+                          ]);
+                          
+        allow delete: if isSignedIn() && userId == request.auth.uid && isValidId(alertId) && resource.data.userId == request.auth.uid;
       }
     }
   }
