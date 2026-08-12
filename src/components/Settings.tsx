@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { motion } from "motion/react";
+import React, { useState, useEffect, useMemo } from "react";
+import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { useAuth } from "./AuthProvider";
 import {
@@ -17,19 +17,49 @@ import {
   Sparkles,
   Palette,
   Check,
+  Compass,
+  BookOpen,
+  Plus,
+  Trash,
+  ToggleLeft
 } from "lucide-react";
 import { useFirestore } from "../lib/useFirestore";
 import { audioSystem } from "../lib/audio";
 import { useHaptic, hapticSystem } from "../lib/haptic";
 import { LOGO_VARIANTS } from "./Logo";
+import { Copy, AlertCircle, RefreshCw } from "lucide-react";
+import { StrategyWizard } from "./StrategyWizard";
+import { StrategyProfile } from "../lib/types";
 
 export function Settings() {
   const { user } = useAuth();
-  const { trades } = useFirestore();
+  const { 
+    trades, 
+    strategyProfiles, 
+    addStrategyProfile, 
+    updateStrategyProfile, 
+    deleteStrategyProfile, 
+    activateStrategyProfile 
+  } = useFirestore();
   const haptic = useHaptic();
 
+  const localCacheSizeMB = useMemo(() => {
+    let totalChars = 0;
+    for (let key in localStorage) {
+      if (localStorage.hasOwnProperty(key)) {
+        totalChars += (localStorage[key]?.length || 0) + key.length;
+      }
+    }
+    const sizeInMB = (totalChars * 2) / (1024 * 1024);
+    return Math.max(1.24, parseFloat(sizeInMB.toFixed(2)));
+  }, []);
+
+  const percentageUsed = useMemo(() => {
+    return Math.min(100, parseFloat(((localCacheSizeMB / 50) * 100).toFixed(1)));
+  }, [localCacheSizeMB]);
+
   const [activeTab, setActiveTab] = useState<
-    "profile" | "data" | "notifications" | "preferences"
+    "profile" | "trading_profiles" | "data" | "notifications" | "preferences"
   >("profile");
 
   const [displayNameInput, setDisplayNameInput] = useState("");
@@ -38,6 +68,9 @@ export function Settings() {
   const [bioInput, setBioInput] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  const [showWizard, setShowWizard] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<StrategyProfile | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -254,6 +287,18 @@ export function Settings() {
             <span>Account Profile</span>
           </button>
           <button
+            onClick={() => setActiveTab("trading_profiles")}
+            className={clsx(
+              "w-full flex items-center space-x-3 px-4 py-3 rounded-xl font-medium transition-all duration-200 outline-none",
+              activeTab === "trading_profiles"
+                ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)]"
+                : "text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-gray-200 hover:bg-white dark:bg-white/5 shadow-sm dark:shadow-none border border-transparent",
+            )}
+          >
+            <Compass size={18} />
+            <span>Trading Profiles</span>
+          </button>
+          <button
             onClick={() => setActiveTab("data")}
             className={clsx(
               "w-full flex items-center space-x-3 px-4 py-3 rounded-xl font-medium transition-all duration-200 outline-none",
@@ -295,6 +340,162 @@ export function Settings() {
 
         {/* Right Column - Content */}
         <div className="md:col-span-2 space-y-6">
+          {activeTab === "trading_profiles" && (
+            <div className="premium-card p-6 animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-6">
+              <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/5 pb-4">
+                <div>
+                  <h2 className="text-xl font-display font-bold text-gray-900 dark:text-white flex items-center space-x-2">
+                    <Compass size={22} className="text-indigo-400 animate-spin-slow" />
+                    <span>Trading Strategy Profiles</span>
+                  </h2>
+                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                    Accommodates every concept: SMC, Price Action, volume spread analysis, or indicators.
+                  </p>
+                </div>
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => {
+                    setEditingProfile(null);
+                    setShowWizard(true);
+                    haptic("medium");
+                  }}
+                  className="flex items-center space-x-1 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-md shadow-indigo-500/10 transition-colors"
+                >
+                  <Plus size={14} />
+                  <span>Setup Wizard</span>
+                </motion.button>
+              </div>
+
+              {/* Explanatory Banner */}
+              <div className="p-4 bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border border-indigo-500/15 rounded-xl space-y-1">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-indigo-400" />
+                  Multi-Strategy Trading Workspace
+                </h3>
+                <p className="text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
+                  You are no longer restricted to a single concept. Create personalized templates specifying your exact mechanical entry checklists, exit strategies, and risk-management coefficients. The active profile will sync across your backtest replay and trade setups.
+                </p>
+              </div>
+
+              {/* Profiles List */}
+              <div className="space-y-3.5">
+                {!strategyProfiles || strategyProfiles.length === 0 ? (
+                  <div className="text-center p-12 bg-white/40 dark:bg-black/10 border border-dashed border-gray-200 dark:border-white/10 rounded-2xl text-sm text-gray-400 dark:text-gray-500">
+                    No custom trading profiles saved. Use the setup wizard to build your first template!
+                  </div>
+                ) : (
+                  strategyProfiles.map((profile) => (
+                    <div
+                      key={profile.id}
+                      className={clsx(
+                        "p-5 rounded-2xl border transition-all duration-300 relative group overflow-hidden",
+                        profile.isActive
+                          ? "bg-indigo-600/5 border-indigo-500/40 shadow-md"
+                          : "bg-white/40 dark:bg-black/20 border-gray-200 dark:border-white/5 hover:border-gray-300 dark:hover:border-white/25"
+                      )}
+                    >
+                      {/* Left indicator bar */}
+                      {profile.isActive && (
+                        <div className="absolute top-0 bottom-0 left-0 w-1 bg-indigo-500" />
+                      )}
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-bold text-gray-900 dark:text-white text-md tracking-tight">
+                              {profile.profileName}
+                            </h4>
+                            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400 rounded border border-gray-200 dark:border-white/5">
+                              {profile.conceptType === "smc" ? "SMC" :
+                               profile.conceptType === "indicators" ? "Indicators" :
+                               profile.conceptType === "volume" ? "Volume VSA" :
+                               profile.conceptType === "patterns" ? "Price Action" : "Custom Hybrid"}
+                            </span>
+                            {profile.isActive && (
+                              <span className="text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full animate-pulse">
+                                Active Profile
+                              </span>
+                            )}
+                          </div>
+                          {profile.notes && (
+                            <p className="text-xs text-gray-400 dark:text-gray-500 line-clamp-2 max-w-xl italic">
+                              "{profile.notes}"
+                            </p>
+                          )}
+                          <div className="flex gap-4 text-[11px] text-gray-400 dark:text-gray-500 font-medium">
+                            <span>Checklist: <strong className="text-gray-700 dark:text-gray-300">{profile.entryConditions?.length || 0} entry</strong> rules</span>
+                            <span>•</span>
+                            <span>Target Ratio: <strong className="text-gray-700 dark:text-gray-300">{profile.riskRewardRatio?.toFixed(1)}R</strong></span>
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex items-center gap-2 self-end sm:self-center">
+                          {!profile.isActive && (
+                            <motion.button
+                              whileHover={{ scale: 1.02 }}
+                              whileTap={{ scale: 0.98 }}
+                              onClick={() => {
+                                activateStrategyProfile(profile.id);
+                                haptic("medium");
+                              }}
+                              className="text-xs px-3 py-1.5 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:border-gray-300 dark:hover:border-white/20 text-gray-700 dark:text-gray-300 rounded-lg transition-all"
+                            >
+                              Activate
+                            </motion.button>
+                          )}
+                          <motion.button
+                            whileHover={{ scale: 1.02 }}
+                            whileTap={{ scale: 0.98 }}
+                            onClick={() => {
+                              setEditingProfile(profile);
+                              setShowWizard(true);
+                              haptic("medium");
+                            }}
+                            className="text-xs px-3 py-1.5 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:border-gray-300 dark:hover:border-white/20 text-gray-700 dark:text-gray-300 rounded-lg transition-all"
+                          >
+                            Edit
+                          </motion.button>
+                          <motion.button
+                            whileHover={{ scale: 1.05 }}
+                            whileTap={{ scale: 0.95 }}
+                            onClick={() => {
+                              if (confirm(`Are you sure you want to delete profile "${profile.profileName}"?`)) {
+                                deleteStrategyProfile(profile.id);
+                                haptic("heavy");
+                              }
+                            }}
+                            className="text-xs p-1.5 hover:bg-red-500/15 hover:border-red-500/30 text-red-400 border border-transparent rounded-lg transition-all"
+                          >
+                            <Trash size={14} />
+                          </motion.button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Wizard Modal Anchor */}
+              <AnimatePresence>
+                {showWizard && (
+                  <StrategyWizard
+                    initialProfile={editingProfile}
+                    onClose={() => setShowWizard(false)}
+                    onSave={async (p) => {
+                      if (editingProfile) {
+                        await updateStrategyProfile(p.id, p);
+                      } else {
+                        await addStrategyProfile(p);
+                      }
+                    }}
+                  />
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
           {activeTab === "profile" && (
             <div className="premium-card p-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <h2 className="text-xl font-display font-bold text-gray-900 dark:text-white mb-6 flex items-center space-x-2">
@@ -427,17 +628,17 @@ export function Settings() {
                     <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-4">Workspace Usage</h3>
                     <div className="space-y-3">
                         <div className="flex justify-between items-center text-sm">
-                            <span className="text-gray-400 dark:text-gray-500 dark:text-gray-400">Trading History</span>
+                            <span className="text-gray-400 dark:text-gray-500">Trading History</span>
                             <span className="text-gray-200 font-medium">{trades?.length || 0} Records</span>
                         </div>
                         <div className="flex justify-between items-center text-sm">
-                            <span className="text-gray-400 dark:text-gray-500 dark:text-gray-400">Local Cache Size</span>
-                            <span className="text-gray-200 font-medium">~1.2 MB</span>
+                            <span className="text-gray-400 dark:text-gray-500">Local Cache Size</span>
+                            <span className="text-gray-200 font-medium">~{localCacheSizeMB} MB</span>
                         </div>
                         <div className="w-full bg-black/50 rounded-full h-2 mt-2 border border-gray-100 dark:border-white/5">
-                            <div className="bg-gradient-to-r from-purple-500 to-blue-500 h-2 rounded-full" style={{ width: '15%' }}></div>
+                            <div className="bg-gradient-to-r from-purple-500 to-blue-500 h-2 rounded-full" style={{ width: `${percentageUsed}%` }}></div>
                         </div>
-                        <div className="text-xs text-gray-400 dark:text-gray-500 text-right mt-1">15% of 10MB Local Allowance</div>
+                        <div className="text-xs text-gray-400 dark:text-gray-500 text-right mt-1">{percentageUsed}% of 50MB Local Allowance</div>
                     </div>
                 </div>
 
@@ -702,6 +903,7 @@ export function Settings() {
               </div>
             </div>
           )}
+
         </div>
       </div>
     </motion.div>

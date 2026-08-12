@@ -1,62 +1,16 @@
 import { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, getDocs, getDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db, auth } from './firebase';
-import { Trade, DailySentiment, Task } from './types';
+import { Trade, DailySentiment, Task, StrategyProfile } from './types';
 import { onAuthStateChanged } from 'firebase/auth';
-import { INITIAL_MOCK_TRADES, INITIAL_MOCK_SENTIMENTS, INITIAL_MOCK_TASKS } from './mockData';
-
-enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  }
-}
-
-function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
+import { INITIAL_MOCK_TRADES, INITIAL_MOCK_SENTIMENTS, INITIAL_MOCK_TASKS, INITIAL_MOCK_STRATEGY_PROFILES } from './mockData';
 
 export function useFirestore() {
   const [trades, setTrades] = useState<Trade[]>([]);
   const [sentiments, setSentiments] = useState<Record<string, DailySentiment>>({});
   const [tasks, setTasks] = useState<Task[]>([]);
   const [smcSettings, setSmcSettings] = useState<{ activeAsset: string, activeTimeframe: string } | null>(null);
+  const [strategyProfiles, setStrategyProfiles] = useState<StrategyProfile[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -64,8 +18,16 @@ export function useFirestore() {
     let unsubscribeSentiments: () => void;
     let unsubscribeTasks: () => void;
     let unsubscribeSmc: () => void;
+    let unsubscribeProfiles: () => void;
 
-    const handleAuthChange = (user: any, isGuest: boolean) => {
+    const handleAuthChange = async (currentUser: any, isGuest: boolean) => {
+      // Cleanup all existing listeners first
+      if (unsubscribeTrades) unsubscribeTrades();
+      if (unsubscribeSentiments) unsubscribeSentiments();
+      if (unsubscribeTasks) unsubscribeTasks();
+      if (unsubscribeSmc) unsubscribeSmc();
+      if (unsubscribeProfiles) unsubscribeProfiles();
+
       if (isGuest) {
         setLoading(true);
         const localTrades = localStorage.getItem('tradewhale_guest_trades');
@@ -101,15 +63,24 @@ export function useFirestore() {
           setSmcSettings(defaultSmc);
           localStorage.setItem('tradewhale_guest_smc', JSON.stringify(defaultSmc));
         }
+
+        const localProfiles = localStorage.getItem('tradewhale_guest_strategy_profiles');
+        if (localProfiles) {
+          setStrategyProfiles(JSON.parse(localProfiles));
+        } else {
+          setStrategyProfiles(INITIAL_MOCK_STRATEGY_PROFILES);
+          localStorage.setItem('tradewhale_guest_strategy_profiles', JSON.stringify(INITIAL_MOCK_STRATEGY_PROFILES));
+        }
+
         setLoading(false);
-      } else if (user) {
+      } else if (currentUser) {
+        // --- FIREBASE SYNC ADAPTER ---
         setLoading(true);
 
-        // Immediate cache loading for instant offline and loading-free user experience
-        const cachedTrades = localStorage.getItem(`tradewhale_cache_trades_${user.uid}`);
-        const cachedSentiments = localStorage.getItem(`tradewhale_cache_sentiments_${user.uid}`);
-        const cachedTasks = localStorage.getItem(`tradewhale_cache_tasks_${user.uid}`);
-        const cachedSmc = localStorage.getItem(`tradewhale_cache_smc_${user.uid}`);
+        const cachedTrades = localStorage.getItem(`tradewhale_cache_trades_${currentUser.uid}`);
+        const cachedSentiments = localStorage.getItem(`tradewhale_cache_sentiments_${currentUser.uid}`);
+        const cachedTasks = localStorage.getItem(`tradewhale_cache_tasks_${currentUser.uid}`);
+        const cachedSmc = localStorage.getItem(`tradewhale_cache_smc_${currentUser.uid}`);
 
         if (cachedTrades) {
           try { setTrades(JSON.parse(cachedTrades)); } catch (e) { setTrades(INITIAL_MOCK_TRADES); }
@@ -135,13 +106,20 @@ export function useFirestore() {
           setSmcSettings({ activeAsset: 'BTC/USDT', activeTimeframe: '15m' });
         }
 
+        const cachedProfiles = localStorage.getItem(`tradewhale_cache_profiles_${currentUser.uid}`);
+        if (cachedProfiles) {
+          try { setStrategyProfiles(JSON.parse(cachedProfiles)); } catch (e) { setStrategyProfiles(INITIAL_MOCK_STRATEGY_PROFILES); }
+        } else {
+          setStrategyProfiles(INITIAL_MOCK_STRATEGY_PROFILES);
+        }
+
         let fetchesComplete = 0;
         const checkReady = () => {
           fetchesComplete++;
-          if (fetchesComplete >= 4) setLoading(false);
+          if (fetchesComplete >= 5) setLoading(false);
         };
 
-        const smcRef = doc(db, `users/${user.uid}/smc_settings/default`);
+        const smcRef = doc(db, `users/${currentUser.uid}/smc_settings/default`);
         unsubscribeSmc = onSnapshot(smcRef, (snapshot) => {
           if (snapshot.exists()) {
             const data = {
@@ -149,7 +127,7 @@ export function useFirestore() {
                activeTimeframe: snapshot.data().activeTimeframe
             };
             setSmcSettings(data);
-            localStorage.setItem(`tradewhale_cache_smc_${user.uid}`, JSON.stringify(data));
+            localStorage.setItem(`tradewhale_cache_smc_${currentUser.uid}`, JSON.stringify(data));
           }
           checkReady();
         }, (error) => {
@@ -157,46 +135,75 @@ export function useFirestore() {
           checkReady();
         });
 
-        const tradesRef = collection(db, `users/${user.uid}/trades`);
-        unsubscribeTrades = onSnapshot(query(tradesRef, where('userId', '==', user.uid)), (snapshot) => {
+        const tradesRef = collection(db, `users/${currentUser.uid}/trades`);
+        unsubscribeTrades = onSnapshot(query(tradesRef, where('userId', '==', currentUser.uid)), (snapshot) => {
           const fetchedTrades: Trade[] = [];
           snapshot.forEach((d) => {
             fetchedTrades.push({ id: d.id, ...d.data() } as Trade);
           });
           setTrades(fetchedTrades);
-          localStorage.setItem(`tradewhale_cache_trades_${user.uid}`, JSON.stringify(fetchedTrades));
+          localStorage.setItem(`tradewhale_cache_trades_${currentUser.uid}`, JSON.stringify(fetchedTrades));
           checkReady();
         }, (error) => {
           console.warn("Firestore trades error, using local cache:", error);
           checkReady();
         });
 
-        const sentimentsRef = collection(db, `users/${user.uid}/sentiments`);
-        unsubscribeSentiments = onSnapshot(query(sentimentsRef, where('userId', '==', user.uid)), (snapshot) => {
+        const sentimentsRef = collection(db, `users/${currentUser.uid}/sentiments`);
+        unsubscribeSentiments = onSnapshot(query(sentimentsRef, where('userId', '==', currentUser.uid)), (snapshot) => {
           const fetchedSentiments: Record<string, DailySentiment> = {};
           snapshot.forEach((d) => {
             const data = d.data() as DailySentiment;
             fetchedSentiments[data.date] = data;
           });
           setSentiments(fetchedSentiments);
-          localStorage.setItem(`tradewhale_cache_sentiments_${user.uid}`, JSON.stringify(fetchedSentiments));
+          localStorage.setItem(`tradewhale_cache_sentiments_${currentUser.uid}`, JSON.stringify(fetchedSentiments));
           checkReady();
         }, (error) => {
           console.warn("Firestore sentiments error, using local cache:", error);
           checkReady();
         });
           
-        const tasksRef = collection(db, `users/${user.uid}/tasks`);
-        unsubscribeTasks = onSnapshot(query(tasksRef, where('userId', '==', user.uid)), (taskSnapshot) => {
+        const tasksRef = collection(db, `users/${currentUser.uid}/tasks`);
+        unsubscribeTasks = onSnapshot(query(tasksRef, where('userId', '==', currentUser.uid)), (taskSnapshot) => {
           const fetchedTasks: Task[] = [];
           taskSnapshot.forEach((d) => {
              fetchedTasks.push({ id: d.id, ...d.data(), createdAt: d.data().createdAt?.toDate()?.toISOString() || d.data().createdAt } as unknown as Task);
           });
           setTasks(fetchedTasks);
-          localStorage.setItem(`tradewhale_cache_tasks_${user.uid}`, JSON.stringify(fetchedTasks));
+          localStorage.setItem(`tradewhale_cache_tasks_${currentUser.uid}`, JSON.stringify(fetchedTasks));
           checkReady();
         }, (error) => {
           console.warn("Firestore tasks error, using local cache:", error);
+          checkReady();
+        });
+
+        const profilesRef = collection(db, `users/${currentUser.uid}/strategy_profiles`);
+        unsubscribeProfiles = onSnapshot(query(profilesRef, where('userId', '==', currentUser.uid)), (snapshot) => {
+          const fetchedProfiles: StrategyProfile[] = [];
+          snapshot.forEach((d) => {
+            const data = d.data();
+            fetchedProfiles.push({
+              id: d.id,
+              userId: data.userId,
+              profileName: data.profileName,
+              conceptType: data.conceptType,
+              entryConditions: data.entryConditions || [],
+              exitConditions: data.exitConditions || [],
+              riskRewardRatio: Number(data.riskRewardRatio || 0),
+              riskPerTradePercent: Number(data.riskPerTradePercent || 0),
+              maxDailyDrawdown: Number(data.maxDailyDrawdown || 0),
+              isActive: !!data.isActive,
+              notes: data.notes || '',
+              createdAt: data.createdAt?.toDate()?.toISOString() || data.createdAt,
+              updatedAt: data.updatedAt?.toDate()?.toISOString() || data.updatedAt,
+            } as StrategyProfile);
+          });
+          setStrategyProfiles(fetchedProfiles);
+          localStorage.setItem(`tradewhale_cache_profiles_${currentUser.uid}`, JSON.stringify(fetchedProfiles));
+          checkReady();
+        }, (error) => {
+          console.warn("Firestore strategy profiles error, using local cache:", error);
           checkReady();
         });
 
@@ -205,18 +212,28 @@ export function useFirestore() {
         setSentiments({});
         setTasks([]);
         setSmcSettings(null);
+        setStrategyProfiles([]);
         setLoading(false);
-        if (unsubscribeTrades) unsubscribeTrades();
-        if (unsubscribeSentiments) unsubscribeSentiments();
-        if (unsubscribeTasks) unsubscribeTasks();
-        if (unsubscribeSmc) unsubscribeSmc();
       }
     };
 
     const checkState = () => {
       const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+      const cachedUserStr = localStorage.getItem('tradewhale_cached_user');
+
       if (isGuest) {
         handleAuthChange(null, true);
+      } else if (auth.currentUser) {
+        handleAuthChange(auth.currentUser, false);
+      } else if (cachedUserStr) {
+        try {
+          const cached = JSON.parse(cachedUserStr);
+          handleAuthChange({ uid: cached.uid, email: cached.email }, false);
+        } catch (e) {
+          handleAuthChange(null, false);
+        }
+      } else {
+        handleAuthChange(null, false);
       }
     };
 
@@ -237,10 +254,12 @@ export function useFirestore() {
     return () => {
       unsubscribeAuth();
       window.removeEventListener('auth_state_changed', handleAuthEvent);
+      
       if (unsubscribeTrades) unsubscribeTrades();
       if (unsubscribeSentiments) unsubscribeSentiments();
       if (unsubscribeTasks) unsubscribeTasks();
       if (unsubscribeSmc) unsubscribeSmc();
+      if (unsubscribeProfiles) unsubscribeProfiles();
     };
   }, []);
 
@@ -248,14 +267,12 @@ export function useFirestore() {
     if (auth.currentUser?.uid) return auth.currentUser.uid;
     const cachedUserStr = localStorage.getItem('tradewhale_cached_user');
     if (cachedUserStr) {
-      try {
-        return JSON.parse(cachedUserStr).uid;
-      } catch (e) {
-        return null;
-      }
+      try { return JSON.parse(cachedUserStr).uid; } catch (e) { return null; }
     }
     return null;
   };
+
+  // --- WRITE / MUTATION ACTIONS ---
 
   const addTrade = async (trade: Trade) => {
     const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
@@ -267,11 +284,13 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_trades', JSON.stringify(updated));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
+    // Optimistic state update
     setTrades((prev) => {
-      const updated = [trade, ...prev];
+      const updated = [trade, ...prev.filter(t => t.id !== trade.id)];
       localStorage.setItem(`tradewhale_cache_trades_${uid}`, JSON.stringify(updated));
       return updated;
     });
@@ -286,7 +305,7 @@ export function useFirestore() {
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
-        console.warn("Firestore write deferred (offline mode):", error);
+        console.warn("Firestore write deferred:", error);
       }
     }
   };
@@ -301,6 +320,7 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_trades', JSON.stringify(updated));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
@@ -319,7 +339,7 @@ export function useFirestore() {
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
-        console.warn("Firestore update deferred (offline mode):", error);
+        console.warn("Firestore update deferred:", error);
       }
     }
   };
@@ -334,6 +354,7 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_trades', JSON.stringify(updated));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
@@ -348,7 +369,7 @@ export function useFirestore() {
         const tradeRef = doc(db, `users/${auth.currentUser.uid}/trades`, id);
         await deleteDoc(tradeRef);
       } catch (error) {
-        console.warn("Firestore delete deferred (offline mode):", error);
+        console.warn("Firestore delete deferred:", error);
       }
     }
   };
@@ -363,6 +384,7 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_sentiments', JSON.stringify(sentimentsMap));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
@@ -382,7 +404,7 @@ export function useFirestore() {
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
-        console.warn("Firestore sentiment write deferred (offline mode):", error);
+        console.warn("Firestore sentiment write deferred:", error);
       }
     }
   };
@@ -397,11 +419,12 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(updated));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
     setTasks((prev) => {
-      const updated = [...prev, task];
+      const updated = [...prev.filter(t => t.id !== task.id), task];
       localStorage.setItem(`tradewhale_cache_tasks_${uid}`, JSON.stringify(updated));
       return updated;
     });
@@ -417,7 +440,7 @@ export function useFirestore() {
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
-        console.warn("Firestore task write deferred (offline mode):", error);
+        console.warn("Firestore task write deferred:", error);
       }
     }
   };
@@ -432,6 +455,7 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(updated));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
@@ -450,7 +474,7 @@ export function useFirestore() {
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
-        console.warn("Firestore task update deferred (offline mode):", error);
+        console.warn("Firestore task update deferred:", error);
       }
     }
   };
@@ -465,6 +489,7 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_tasks', JSON.stringify(updated));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
@@ -479,7 +504,7 @@ export function useFirestore() {
         const taskRef = doc(db, `users/${auth.currentUser.uid}/tasks`, id);
         await deleteDoc(taskRef);
       } catch (error) {
-         console.warn("Firestore task delete deferred (offline mode):", error);
+         console.warn("Firestore task delete deferred:", error);
       }
     }
   };
@@ -492,6 +517,7 @@ export function useFirestore() {
       localStorage.setItem('tradewhale_guest_smc', JSON.stringify(newSettings));
       return;
     }
+
     const uid = getUserId();
     if (!uid) return;
 
@@ -520,7 +546,158 @@ export function useFirestore() {
           });
         }
       } catch (error) {
-        console.warn("Firestore SMC update deferred (offline mode):", error);
+        console.warn("Firestore SMC update deferred:", error);
+      }
+    }
+  };
+
+  const addStrategyProfile = async (profile: StrategyProfile) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localProfiles = localStorage.getItem('tradewhale_guest_strategy_profiles');
+      const profilesList: StrategyProfile[] = localProfiles ? JSON.parse(localProfiles) : [];
+      const updated = [...profilesList.filter(p => p.id !== profile.id), profile];
+      setStrategyProfiles(updated);
+      localStorage.setItem('tradewhale_guest_strategy_profiles', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    // Optimistic state update
+    setStrategyProfiles((prev) => {
+      const updated = [...prev.filter(p => p.id !== profile.id), profile];
+      localStorage.setItem(`tradewhale_cache_profiles_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const profileRef = doc(db, `users/${auth.currentUser.uid}/strategy_profiles`, profile.id);
+        await setDoc(profileRef, {
+          ...profile,
+          userId: auth.currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        console.warn("Firestore write strategy profile deferred:", error);
+      }
+    }
+  };
+
+  const updateStrategyProfile = async (id: string, updates: Partial<StrategyProfile>) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localProfiles = localStorage.getItem('tradewhale_guest_strategy_profiles');
+      const profilesList: StrategyProfile[] = localProfiles ? JSON.parse(localProfiles) : [];
+      const updated = profilesList.map(p => p.id === id ? { ...p, ...updates, updatedAt: new Date().toISOString() } : p);
+      setStrategyProfiles(updated);
+      localStorage.setItem('tradewhale_guest_strategy_profiles', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setStrategyProfiles((prev) => {
+      const updated = prev.map(p => p.id === id ? { ...p, ...updates, updatedAt: new Date().toISOString() } : p);
+      localStorage.setItem(`tradewhale_cache_profiles_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const profileRef = doc(db, `users/${auth.currentUser.uid}/strategy_profiles`, id);
+        await updateDoc(profileRef, {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        console.warn("Firestore update strategy profile deferred:", error);
+      }
+    }
+  };
+
+  const deleteStrategyProfile = async (id: string) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localProfiles = localStorage.getItem('tradewhale_guest_strategy_profiles');
+      const profilesList: StrategyProfile[] = localProfiles ? JSON.parse(localProfiles) : [];
+      const updated = profilesList.filter(p => p.id !== id);
+      setStrategyProfiles(updated);
+      localStorage.setItem('tradewhale_guest_strategy_profiles', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setStrategyProfiles((prev) => {
+      const updated = prev.filter(p => p.id !== id);
+      localStorage.setItem(`tradewhale_cache_profiles_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const profileRef = doc(db, `users/${auth.currentUser.uid}/strategy_profiles`, id);
+        await deleteDoc(profileRef);
+      } catch (error) {
+        console.warn("Firestore delete strategy profile deferred:", error);
+      }
+    }
+  };
+
+  const activateStrategyProfile = async (id: string) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      const localProfiles = localStorage.getItem('tradewhale_guest_strategy_profiles');
+      const profilesList: StrategyProfile[] = localProfiles ? JSON.parse(localProfiles) : [];
+      const updated = profilesList.map(p => ({
+        ...p,
+        isActive: p.id === id,
+        updatedAt: new Date().toISOString()
+      }));
+      setStrategyProfiles(updated);
+      localStorage.setItem('tradewhale_guest_strategy_profiles', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setStrategyProfiles((prev) => {
+      const updated = prev.map(p => ({
+        ...p,
+        isActive: p.id === id,
+        updatedAt: new Date().toISOString()
+      }));
+      localStorage.setItem(`tradewhale_cache_profiles_${uid}`, JSON.stringify(updated));
+      return updated;
+    });
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const currentUid = auth.currentUser.uid;
+        const profileRef = doc(db, `users/${currentUid}/strategy_profiles`, id);
+        await updateDoc(profileRef, {
+          isActive: true,
+          updatedAt: serverTimestamp(),
+        });
+        
+        strategyProfiles.forEach(async (p) => {
+          if (p.id !== id && p.isActive) {
+            const otherRef = doc(db, `users/${currentUid}/strategy_profiles`, p.id);
+            await updateDoc(otherRef, {
+              isActive: false,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+      } catch (error) {
+        console.warn("Firestore activate strategy profile error:", error);
       }
     }
   };
@@ -530,6 +707,8 @@ export function useFirestore() {
     sentiments,
     tasks,
     smcSettings,
+    strategySettings: smcSettings,
+    strategyProfiles,
     loading,
     addTrade,
     updateTrade,
@@ -538,6 +717,11 @@ export function useFirestore() {
     addTask,
     updateTask,
     deleteTask,
-    updateSmcSettings
+    updateSmcSettings,
+    updateStrategySettings: updateSmcSettings,
+    addStrategyProfile,
+    updateStrategyProfile,
+    deleteStrategyProfile,
+    activateStrategyProfile
   };
 }

@@ -18,13 +18,45 @@ interface RadarSignal {
   status: 'Mitigating' | 'Swept' | 'Pending';
 }
 
-const INITIAL_RADAR_SIGNALS: RadarSignal[] = [
-  { asset: 'EUR/USD', timeframe: '15m', type: 'Liquidity Sweep', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
-  { asset: 'GBP/USD', timeframe: '1H', type: 'Order Block Mitigation', strength: 'Strong', direction: 'Bearish', status: 'Mitigating' },
-  { asset: 'BTC/USD', timeframe: '5m', type: 'iFVG Breakout', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
-  { asset: 'XAU/USD', timeframe: '4H', type: 'Retail Stop Hunt', strength: 'Extreme', direction: 'Bullish', status: 'Pending' },
-  { asset: 'USD/JPY', timeframe: '1D', type: 'Premium Zone Distribution', strength: 'Medium', direction: 'Bearish', status: 'Mitigating' },
-];
+const ALL_RADAR_SIGNALS: Record<string, RadarSignal[]> = {
+  all: [
+    { asset: 'EUR/USD', timeframe: '15m', type: 'Liquidity Sweep (SMC)', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
+    { asset: 'GBP/USD', timeframe: '1H', type: 'Double Bottom Reversal (Price Action)', strength: 'Strong', direction: 'Bullish', status: 'Pending' },
+    { asset: 'BTC/USD', timeframe: '4H', type: 'Golden Cross EMA (Indicators)', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
+    { asset: 'XAU/USD', timeframe: '15m', type: 'POC Profile Bounce (Volume)', strength: 'Strong', direction: 'Bearish', status: 'Mitigating' },
+    { asset: 'USD/JPY', timeframe: '1D', type: 'RSI Overbought Extremes (Indicators)', strength: 'Medium', direction: 'Bearish', status: 'Mitigating' },
+  ],
+  smc: [
+    { asset: 'EUR/USD', timeframe: '15m', type: 'Liquidity Sweep', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
+    { asset: 'GBP/USD', timeframe: '1H', type: 'Order Block Mitigation', strength: 'Strong', direction: 'Bearish', status: 'Mitigating' },
+    { asset: 'BTC/USD', timeframe: '5m', type: 'iFVG Breakout', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
+    { asset: 'XAU/USD', timeframe: '4H', type: 'Retail Stop Hunt', strength: 'Extreme', direction: 'Bullish', status: 'Pending' },
+    { asset: 'USD/JPY', timeframe: '1D', type: 'Premium Zone Distribution', strength: 'Medium', direction: 'Bearish', status: 'Mitigating' },
+  ],
+  price_action: [
+    { asset: 'EUR/USD', timeframe: '1H', type: 'Horizontal Support Retest', strength: 'Strong', direction: 'Bullish', status: 'Mitigating' },
+    { asset: 'GBP/USD', timeframe: '4H', type: 'Head & Shoulders Neckline', strength: 'Extreme', direction: 'Bearish', status: 'Swept' },
+    { asset: 'BTC/USD', timeframe: '15m', type: 'Double Bottom Reversal', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
+    { asset: 'XAU/USD', timeframe: '5m', type: 'Trendline Break & Retest', strength: 'Medium', direction: 'Bullish', status: 'Pending' },
+    { asset: 'USD/JPY', timeframe: '1D', type: 'Daily Resistance Pinbar', strength: 'Strong', direction: 'Bearish', status: 'Mitigating' },
+  ],
+  indicators: [
+    { asset: 'EUR/USD', timeframe: '15m', type: '9/21 EMA Golden Cross', strength: 'Medium', direction: 'Bullish', status: 'Swept' },
+    { asset: 'GBP/USD', timeframe: '1H', type: 'RSI Overbought Extremes', strength: 'Strong', direction: 'Bearish', status: 'Mitigating' },
+    { asset: 'BTC/USD', timeframe: '4H', type: 'MACD Bearish Divergence', strength: 'Extreme', direction: 'Bearish', status: 'Swept' },
+    { asset: 'XAU/USD', timeframe: '15m', type: 'Bollinger Band Squeeze Breakout', strength: 'Strong', direction: 'Bullish', status: 'Pending' },
+    { asset: 'USD/JPY', timeframe: '1D', type: 'VWAP Mean Reversion Bounce', strength: 'Medium', direction: 'Bullish', status: 'Mitigating' },
+  ],
+  volume: [
+    { asset: 'EUR/USD', timeframe: '15m', type: 'POC Point of Control Rebound', strength: 'Strong', direction: 'Bullish', status: 'Mitigating' },
+    { asset: 'GBP/USD', timeframe: '4H', type: 'High Volume Node Support Sweep', strength: 'Extreme', direction: 'Bullish', status: 'Swept' },
+    { asset: 'BTC/USD', timeframe: '1H', type: 'CVD Aggressive Buying Exhaustion', strength: 'Extreme', direction: 'Bearish', status: 'Swept' },
+    { asset: 'XAU/USD', timeframe: '15m', type: 'Single Print Imbalance Fill', strength: 'Strong', direction: 'Bearish', status: 'Pending' },
+    { asset: 'USD/JPY', timeframe: '1D', type: 'Delta Profile Shift Confirmation', strength: 'Medium', direction: 'Bullish', status: 'Mitigating' },
+  ]
+};
+
+const INITIAL_RADAR_SIGNALS = ALL_RADAR_SIGNALS.all;
 
 export function PremiumHub({ activeAsset }: { activeAsset: string }) {
   const { user, isPremium: authIsPremium, premiumPlan: authPremiumPlan, premiumActivatedAt: authPremiumActivatedAt, updatePremiumStatus, loading: authLoading } = useAuth();
@@ -43,7 +75,12 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
   }, [authIsPremium, authPremiumPlan, authPremiumActivatedAt, authLoading]);
 
   // FMC / Radar SMC tools original state
+  const [activeConcept, setActiveConcept] = useState<'all' | 'smc' | 'price_action' | 'indicators' | 'volume'>('all');
   const [radarSignals, setRadarSignals] = useState<RadarSignal[]>(INITIAL_RADAR_SIGNALS);
+
+  useEffect(() => {
+    setRadarSignals(ALL_RADAR_SIGNALS[activeConcept]);
+  }, [activeConcept]);
   const [isRefreshingRadar, setIsRefreshingRadar] = useState(false);
   const [selectedMacroEvent, setSelectedMacroEvent] = useState('FOMC');
   const [newsSimulationStep, setNewsSimulationStep] = useState(0);
@@ -79,7 +116,7 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
     '3month': {
       id: '3month',
       title: 'Quarterly Access',
-      price: '$49',
+      price: '$29',
       billing: 'Billed every 3 months',
       savings: null,
       desc: 'Ideal for serious traders looking to test smart money concepts.',
@@ -92,7 +129,7 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
     '1year': {
       id: '1year',
       title: 'Annual Pass',
-      price: '$149',
+      price: '$99',
       billing: 'Billed annually',
       savings: 'Save 30%',
       desc: 'Most popular. Access the SMC Multi-Timeframe radar all year round.',
@@ -106,7 +143,7 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
     'lifetime': {
       id: 'lifetime',
       title: 'Lifetime Founder',
-      price: '$299',
+      price: '$199',
       billing: 'One-time payment',
       savings: 'Best Value',
       desc: 'Never pay again. Permanent access to all present and future VIP suites.',
@@ -154,21 +191,19 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
   };
 
   // Sound triggers
-  const playSMCAlertSound = (type: string) => {
+  const playSMCAlertSound = (type: string, label: string) => {
     if (!isPremium) {
       toast.error('Sound customization is restricted to VIP members.');
       return;
     }
     if (type === 'ob') {
       audioSystem.play('switch');
-      toast.success('🔊 Order Block Mitigation Alert triggered!');
     } else if (type === 'choch') {
       audioSystem.play('success');
-      toast.success('🔊 CHoCH Breakout Alert triggered!');
     } else {
       audioSystem.play('error');
-      toast.success('🔊 Liquidity Grab Sweep Alert triggered!');
     }
+    toast.success(`🔊 ${label} Alert triggered!`);
   };
 
   // Original Radar & Macro Simulation functionalities
@@ -349,6 +384,45 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
     window.dispatchEvent(new Event('auth_state_changed'));
   };
 
+  const handleSimulateExpiry = async () => {
+    if (!user) return;
+    const isGuest = (user as any).isGuest || user.uid === 'guest_user_id';
+    
+    const testPlan = (premiumPlan && premiumPlan !== 'lifetime') ? premiumPlan : '3month';
+    const daysOffset = testPlan === '3month' ? 85 : 360; // Leaves 5 days remaining, trigger warning (<= 7 days)
+    const activatedAt = new Date(Date.now() - daysOffset * 24 * 60 * 60 * 1000).toISOString();
+
+    const loadingToast = toast.loading('Simulating subscription near-expiry status...');
+    await new Promise(r => setTimeout(r, 1000));
+
+    try {
+      if (isGuest) {
+        localStorage.setItem('tradewhale_premium_active', 'true');
+        localStorage.setItem('tradewhale_premium_plan', testPlan);
+        localStorage.setItem('tradewhale_premium_activated', activatedAt);
+      } else {
+        const { doc, setDoc } = await import('firebase/firestore');
+        const { db } = await import('../lib/firebase');
+        const docRef = doc(db, `users/${user.uid}/profile`, 'settings');
+        await setDoc(docRef, {
+          isPremium: true,
+          premiumPlan: testPlan,
+          premiumActivatedAt: activatedAt
+        }, { merge: true });
+      }
+
+      setIsPremium(true);
+      setPremiumPlan(testPlan);
+      setPremiumActivatedAt(activatedAt);
+      await updatePremiumStatus(true, testPlan, activatedAt);
+      
+      toast.success(`Success! Subscription simulated to expire in 5 days (${testPlan === '3month' ? '3-Month' : '1-Year'} Plan)`, { id: loadingToast });
+      window.dispatchEvent(new Event('auth_state_changed'));
+    } catch (e: any) {
+      toast.error(`Simulation failed: ${e.message}`, { id: loadingToast });
+    }
+  };
+
   const smoothScrollToCheckout = () => {
     document.getElementById('vip-upgrade-terminal')?.scrollIntoView({ behavior: 'smooth' });
     audioSystem.play('click_light');
@@ -407,12 +481,29 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
               </button>
             )}
 
-            {isPremium && (
+            {isPremium ? (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={handleResetMembership}
+                  className="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-semibold rounded-xl transition-colors"
+                >
+                  Simulate Free Tier (Test)
+                </button>
+                {premiumPlan !== 'lifetime' && (
+                  <button
+                    onClick={handleSimulateExpiry}
+                    className="px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 text-xs font-semibold rounded-xl transition-colors"
+                  >
+                    Simulate Expiring Soon (Test)
+                  </button>
+                )}
+              </div>
+            ) : (
               <button
-                onClick={handleResetMembership}
-                className="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-semibold rounded-xl transition-colors"
+                onClick={handleSimulateExpiry}
+                className="px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 text-xs font-semibold rounded-xl transition-colors"
               >
-                Simulate Free Tier (Test)
+                Simulate Expiring Soon (Demo)
               </button>
             )}
           </div>
@@ -984,15 +1075,49 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
           )}
         </AnimatePresence>
 
-        <div className="space-y-2 mb-6 text-left">
-          <span className="text-[11px] font-black text-blue-500 uppercase tracking-widest flex items-center gap-1.5">
-            <Zap size={12} className="fill-blue-500" />
-            VIP SMC Workspace
-          </span>
-          <h2 className="text-xl font-black text-gray-900 dark:text-white">Smart Money Concepts Institutional Console</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Advanced proprietary trading monitors. Complete with multi-timeframe liquidity sweep triggers and SMT core divergence maps.
-          </p>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 border-b border-gray-200 dark:border-white/5 pb-6">
+          <div className="space-y-2 text-left">
+            <span className="text-[11px] font-black text-blue-500 uppercase tracking-widest flex items-center gap-1.5">
+              <Zap size={12} className="fill-blue-500" />
+              VIP Multi-Concept Workspace
+            </span>
+            <h2 className="text-xl font-black text-gray-900 dark:text-white">
+              {activeConcept === 'all' && 'Professional Multi-Strategy Console'}
+              {activeConcept === 'smc' && 'Smart Money Concepts & ICT Suite'}
+              {activeConcept === 'price_action' && 'Price Action Confluence Suite'}
+              {activeConcept === 'indicators' && 'Technical Indicator & Oscillator Suite'}
+              {activeConcept === 'volume' && 'Volume Profile & Order Flow Suite'}
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {activeConcept === 'all' && 'Advanced multi-paradigm analysis. Toggle concepts to isolate custom scanner feeds and signals.'}
+              {activeConcept === 'smc' && 'Advanced proprietary trading monitors with real-time liquidity sweep triggers and SMT core divergence maps.'}
+              {activeConcept === 'price_action' && 'Detect horizontal support/resistance levels, major candlestick rejections, and dynamic trendline breaks.'}
+              {activeConcept === 'indicators' && 'Track multiple indicator overlays, moving average confluences, and real-time overbought/oversold oscillators.'}
+              {activeConcept === 'volume' && 'Synthesize orderbook footprints, CVD delta divergence signals, and horizontal Point of Control (POC) rebounds.'}
+            </p>
+          </div>
+          
+          <div className="flex flex-wrap gap-1.5 bg-gray-100 dark:bg-white/5 p-1 rounded-2xl border border-gray-200/50 dark:border-white/10 shrink-0">
+            {[
+              { id: 'all', label: 'All Concepts' },
+              { id: 'smc', label: 'SMC & ICT' },
+              { id: 'price_action', label: 'Price Action' },
+              { id: 'indicators', label: 'Indicators' },
+              { id: 'volume', label: 'Volume Profile' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => { audioSystem.play('click_light'); setActiveConcept(tab.id as any); }}
+                className={`px-3.5 py-1.5 text-[11px] font-bold rounded-xl transition-all cursor-pointer ${
+                  activeConcept === tab.id
+                    ? 'bg-white dark:bg-[#1a2333] text-blue-600 dark:text-blue-400 shadow-sm border border-gray-200/50 dark:border-blue-500/20'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white border border-transparent'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* ORIGINAL 4 VIP SECTIONS */}
@@ -1059,150 +1184,375 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
             </div>
           </div>
 
-          {/* 2. ICT PO3 AMD Phase Analyzer & Divergence Scanner */}
+          {/* 2. Concept-Adaptive Active Analysis Console */}
           <div className="lg:col-span-3 glass-panel p-5 border border-white/5 rounded-2xl relative overflow-hidden flex flex-col h-[520px]">
             <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2 shrink-0">
-              <Zap size={16} className="text-blue-400" /> ICT Power of 3 (PO3) & Divergence Map
+              <Zap size={16} className="text-blue-400 animate-pulse" />
+              {activeConcept === 'price_action' && 'Price Action Candlestick Confluence Map'}
+              {activeConcept === 'indicators' && 'Technical Indicator & Oscillator Panel'}
+              {activeConcept === 'volume' && 'Volume Profile & Footprint Imbalance Map'}
+              {(activeConcept === 'smc' || activeConcept === 'all') && 'ICT Power of 3 (PO3) & SMT Divergence'}
             </h3>
 
             <div className="space-y-4 flex-1 overflow-y-auto scrollbar-hide pr-1">
-              {/* SMT Divergence Tracker */}
-              <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border border-blue-500/10">
-                <h4 className="text-xs font-bold text-blue-400 mb-2 uppercase tracking-wider">SMT Correlation Divergence Scan</h4>
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-gray-400">EURUSD vs GBPUSD</span>
-                    <span className="text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded text-[10px]">🟢 BULLISH SMT DIVERGENCE DETECTED</span>
-                  </div>
-                  <p className="text-[10px] text-gray-500 leading-relaxed">
-                    GBPUSD broke historical daily swing low while EURUSD sustained support. This confirms high-conviction institutional accumulation of Longs.
-                  </p>
-                </div>
-              </div>
-
-              {/* ICT PO3 Diagram */}
-              <div className="p-4 rounded-xl bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
-                <h4 className="text-xs font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">EUR/USD Power of 3 (PO3) Analysis</h4>
-                
-                <div className="relative h-16 w-full bg-black/30 rounded-xl border border-white/5 flex items-center justify-between px-6 mb-3">
-                  {/* ACCUMULATION */}
-                  <div className="flex flex-col items-center relative">
-                    <div className="w-4 h-4 rounded-full bg-blue-500 animate-pulse flex items-center justify-center">
-                      <div className="w-2 h-2 rounded-full bg-white"></div>
+              {/* PRICE ACTION ACTIVE VIEW */}
+              {activeConcept === 'price_action' && (
+                <>
+                  <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border border-blue-500/10">
+                    <h4 className="text-xs font-bold text-blue-400 mb-2 uppercase tracking-wider">S/R Zone Confluence Monitor</h4>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-gray-400">GBP/USD Daily Pivot Retest</span>
+                        <span className="text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded text-[10px]">🟢 SUPPORT LEVEL REJECTION</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500 leading-relaxed">
+                        Weekly S/R flip level holds at 1.26800. Bullish engulfing candle printed on 15m timeframe, confirming active buy response.
+                      </p>
                     </div>
-                    <span className="text-[10px] font-bold text-blue-400 mt-1">Accumulation</span>
                   </div>
 
-                  <div className="h-0.5 flex-1 bg-gradient-to-r from-blue-500 to-red-500/60 mx-2"></div>
-
-                  {/* MANIPULATION */}
-                  <div className="flex flex-col items-center relative">
-                    <div className="w-4 h-4 rounded-full bg-red-500 flex items-center justify-center animate-[bounce_1.5s_infinite]">
-                      <div className="w-2 h-2 rounded-full bg-white"></div>
+                  <div className="p-4 rounded-xl bg-gray-55/50 dark:bg-white/[0.02] border border-white/5">
+                    <h4 className="text-xs font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">Dynamic Candlestick Anatomy</h4>
+                    <div className="flex items-center justify-between px-6 py-4 bg-black/25 rounded-xl border border-white/5 mb-3">
+                      <div className="space-y-1">
+                        <span className="text-[10px] uppercase font-bold text-gray-400">Pattern Found:</span>
+                        <div className="text-xs font-bold text-emerald-400">Bullish Pinbar Wick Reversal</div>
+                      </div>
+                      {/* Stylized Pinbar CSS */}
+                      <div className="flex flex-col items-center">
+                        <div className="w-[1px] h-3 bg-gray-400" />
+                        <div className="w-4 h-4 bg-emerald-500 border border-emerald-400 rounded-xs" />
+                        <div className="w-[1px] h-12 bg-gray-400" />
+                      </div>
                     </div>
-                    <span className="text-[10px] font-bold text-red-400 mt-1">Manipulation</span>
-                  </div>
-
-                  <div className="h-0.5 flex-1 bg-gradient-to-r from-red-500/60 to-emerald-500 mx-2"></div>
-
-                  {/* DISTRIBUTION */}
-                  <div className="flex flex-col items-center relative">
-                    <div className="w-4 h-4 rounded-full bg-gray-500 flex items-center justify-center">
-                      <div className="w-2 h-2 rounded-full bg-white"></div>
+                    <div className="p-2.5 bg-emerald-500/5 rounded-xl border border-emerald-500/10 text-emerald-400 text-xs">
+                      <span className="font-bold">🎯 ENTRY CONFIRMATION: PINBAR WICK PULLBACK</span>
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+                        Long lower shadow sweeps the daily support line. Entry recommended at candle close with stop-loss placed 2 pips below wick tail.
+                      </p>
                     </div>
-                    <span className="text-[10px] font-bold text-gray-500 mt-1">Distribution</span>
                   </div>
-                </div>
+                </>
+              )}
 
-                <div className="p-2.5 bg-red-500/5 rounded-xl border border-red-500/10 text-red-400 text-xs">
-                  <span className="font-bold">🚨 CURRENT STATE: MANIPULATION PHASE</span>
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
-                    Market makers are actively hunting retail stops below 1.08200 to mitigate key daily Bullish Order Blocks. Prepare for sudden upward expansion.
-                  </p>
-                </div>
-              </div>
+              {/* INDICATORS ACTIVE VIEW */}
+              {activeConcept === 'indicators' && (
+                <>
+                  <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border border-blue-500/10">
+                    <h4 className="text-xs font-bold text-blue-400 mb-2 uppercase tracking-wider">Dynamic Crossover Scanner</h4>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-gray-400">BTC/USD 1-Hour Timeframe</span>
+                        <span className="text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded text-[10px]">🟢 EMA GOLDEN CROSS TRIGGER</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500 leading-relaxed">
+                        9-period Exponential Moving Average crossed above the 21-period EMA. MACD Histogram prints bullish green with positive momentum.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-gray-55/50 dark:bg-white/[0.02] border border-white/5 space-y-3">
+                    <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">Oscillator Heatmap</h4>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                        <div className="text-gray-400 font-mono text-[10px]">RSI (14)</div>
+                        <div className="font-bold text-gray-200 mt-0.5">58.4 (Bullish Zone)</div>
+                      </div>
+                      <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                        <div className="text-gray-400 font-mono text-[10px]">MACD HISTOGRAM</div>
+                        <div className="font-bold text-emerald-400 mt-0.5">+142.50 (Rising)</div>
+                      </div>
+                      <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                        <div className="text-gray-400 font-mono text-[10px]">BOLLINGER BANDS</div>
+                        <div className="font-bold text-amber-400 mt-0.5">Squeeze Expanding</div>
+                      </div>
+                      <div className="bg-black/20 p-2.5 rounded-lg border border-white/5">
+                        <div className="text-gray-400 font-mono text-[10px]">ADX MOMENTUM</div>
+                        <div className="font-bold text-gray-200 mt-0.5">26.8 (Strong Trend)</div>
+                      </div>
+                    </div>
+                    <div className="p-2.5 bg-blue-500/5 rounded-xl border border-blue-500/10 text-blue-400 text-xs">
+                      <span className="font-bold">⚡ CONFLUENCE INDEX: STRONG BUY</span>
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+                        All 4 core indicators align on positive trend continuation. Trailing stop recommended to lock in volatile swings.
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* VOLUME PROFILE ACTIVE VIEW */}
+              {activeConcept === 'volume' && (
+                <>
+                  <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border border-blue-500/10">
+                    <h4 className="text-xs font-bold text-blue-400 mb-2 uppercase tracking-wider">Imbalance & Footprint Scanner</h4>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-gray-400">XAU/USD 15-Minute Profile</span>
+                        <span className="text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded text-[10px]">🟢 POC SUPPORT REBOUND</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500 leading-relaxed">
+                        Gold retests yesterday's highest volume Point of Control (POC). Cumulative Volume Delta (CVD) divergence suggests sellers are exhausted.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-gray-55/50 dark:bg-white/[0.02] border border-white/5 space-y-2.5">
+                    <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider">Dynamic Horizontal Profile Map</h4>
+                    <div className="space-y-1.5 font-mono text-[9px] bg-black/25 p-3 rounded-lg border border-white/5">
+                      <div className="flex items-center justify-between text-gray-400">
+                        <span>VAH: 2342.50</span>
+                        <div className="w-16 h-1.5 bg-gray-700/50 rounded-full" />
+                      </div>
+                      <div className="flex items-center justify-between text-blue-400 font-bold">
+                        <span>POC: 2331.00</span>
+                        <div className="w-16 h-1.5 bg-blue-500 rounded-full animate-pulse" />
+                      </div>
+                      <div className="flex items-center justify-between text-gray-400">
+                        <span>VAL: 2322.10</span>
+                        <div className="w-10 h-1.5 bg-gray-700/50 rounded-full" />
+                      </div>
+                    </div>
+                    <div className="p-2.5 bg-amber-500/5 rounded-xl border border-amber-500/10 text-amber-500 text-xs">
+                      <span className="font-bold">📊 CELL ABSORPTION ACTIVE</span>
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+                        Heavy bid absorption detected at POC. Limit buyers are aggressively absorbing market supply, hinting at an immediate reversal rally.
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* SMC & ICT VIEW (OR ALL PREVIEW) */}
+              {(activeConcept === 'smc' || activeConcept === 'all') && (
+                <>
+                  {/* SMT Divergence Tracker */}
+                  <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border border-blue-500/10">
+                    <h4 className="text-xs font-bold text-blue-400 mb-2 uppercase tracking-wider">SMT Correlation Divergence Scan</h4>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-gray-400">EURUSD vs GBPUSD</span>
+                        <span className="text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded text-[10px]">🟢 BULLISH SMT DIVERGENCE DETECTED</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500 leading-relaxed">
+                        GBPUSD broke historical daily swing low while EURUSD sustained support. This confirms high-conviction institutional accumulation of Longs.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* ICT PO3 Diagram */}
+                  <div className="p-4 rounded-xl bg-gray-55/50 dark:bg-white/[0.02] border border-white/5">
+                    <h4 className="text-xs font-bold text-gray-900 dark:text-white mb-3 uppercase tracking-wider">EUR/USD Power of 3 (PO3) Analysis</h4>
+                    
+                    <div className="relative h-16 w-full bg-black/30 rounded-xl border border-white/5 flex items-center justify-between px-6 mb-3">
+                      {/* ACCUMULATION */}
+                      <div className="flex flex-col items-center relative">
+                        <div className="w-4 h-4 rounded-full bg-blue-500 animate-pulse flex items-center justify-center">
+                          <div className="w-2 h-2 rounded-full bg-white"></div>
+                        </div>
+                        <span className="text-[10px] font-bold text-blue-400 mt-1">Accumulation</span>
+                      </div>
+
+                      <div className="h-0.5 flex-1 bg-gradient-to-r from-blue-500 to-red-500/60 mx-2"></div>
+
+                      {/* MANIPULATION */}
+                      <div className="flex flex-col items-center relative">
+                        <div className="w-4 h-4 rounded-full bg-red-500 flex items-center justify-center animate-[bounce_1.5s_infinite]">
+                          <div className="w-2 h-2 rounded-full bg-white"></div>
+                        </div>
+                        <span className="text-[10px] font-bold text-red-400 mt-1">Manipulation</span>
+                      </div>
+
+                      <div className="h-0.5 flex-1 bg-gradient-to-r from-red-500/60 to-emerald-500 mx-2"></div>
+
+                      {/* DISTRIBUTION */}
+                      <div className="flex flex-col items-center relative">
+                        <div className="w-4 h-4 rounded-full bg-gray-550 flex items-center justify-center">
+                          <div className="w-2 h-2 rounded-full bg-white"></div>
+                        </div>
+                        <span className="text-[10px] font-bold text-gray-550 mt-1">Distribution</span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-red-500/5 rounded-xl border border-red-500/10 text-red-400 text-xs">
+                      <span className="font-bold">🚨 CURRENT STATE: MANIPULATION PHASE</span>
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+                        Market makers are actively hunting retail stops below 1.08200 to mitigate key daily Bullish Order Blocks. Prepare for sudden upward expansion.
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
-          {/* 3. Macroeconomic SMC Reaction Simulator */}
+          {/* 3. Concept-Adaptive Active Strategy Simulator */}
           <div className="lg:col-span-4 glass-panel p-5 border border-white/5 rounded-2xl relative overflow-hidden flex flex-col h-[320px]">
             <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
               <Cpu size={120} className="text-indigo-400" />
             </div>
             <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-2 flex items-center gap-2">
-              <Cpu size={16} className="text-indigo-400" /> Macro Institutional Order Flow Simulator
+              <Cpu size={16} className="text-indigo-400" />
+              {activeConcept === 'price_action' && 'Price Action Breakout & Retest Simulator'}
+              {activeConcept === 'indicators' && 'EMA Trend & RSI Momentum Simulator'}
+              {activeConcept === 'volume' && 'Volume Profile & CVD Exhaustion Simulator'}
+              {(activeConcept === 'smc' || activeConcept === 'all') && 'Macro Institutional Order Flow Simulator'}
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-              Simulate the instant, step-by-step smart money manipulation and expansion cycles following major macroeconomic announcements.
+              {activeConcept === 'price_action' && 'Simulate step-by-step candlestick formations and volume confirmation during a major horizontal or trendline breakout.'}
+              {activeConcept === 'indicators' && 'Simulate bar-by-bar progression of moving average crossovers, RSI overbought/oversold retracements, and divergence triggers.'}
+              {activeConcept === 'volume' && 'Simulate how large limit orders absorb aggressive market sell orders at the highest volume Point of Control (POC).'}
+              {(activeConcept === 'smc' || activeConcept === 'all') && 'Simulate the instant, step-by-step smart money manipulation and expansion cycles following major macroeconomic announcements.'}
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4 items-stretch flex-1 min-h-0">
               <div className="w-full sm:w-1/3 flex flex-col justify-center space-y-3 shrink-0">
                 <div>
-                  <label className="block text-[10px] font-medium text-gray-400 mb-1 uppercase tracking-wider">Macro Event</label>
-                  <select
-                    value={selectedMacroEvent}
-                    onChange={(e) => { setSelectedMacroEvent(e.target.value); setNewsSimulationStep(0); }}
-                    className="w-full p-2.5 rounded-xl bg-gray-55 dark:bg-white/[0.03] border border-white/10 text-xs font-bold text-gray-900 dark:text-white"
-                  >
-                    <option value="FOMC">FOMC Rate Change</option>
-                    <option value="CPI">CPI Inflation surprise (+0.4%)</option>
-                    <option value="NFP">NFP Unemployment surprise</option>
-                  </select>
+                  <label className="block text-[10px] font-medium text-gray-400 mb-1 uppercase tracking-wider">Trigger Event</label>
+                  {activeConcept === 'price_action' ? (
+                    <select
+                      value={selectedMacroEvent}
+                      onChange={(e) => { setSelectedMacroEvent(e.target.value); setNewsSimulationStep(0); }}
+                      className="w-full p-2.5 rounded-xl bg-gray-55 dark:bg-white/[0.03] border border-white/10 text-xs font-bold text-gray-900 dark:text-white"
+                    >
+                      <option value="Trendline">Trendline Breakout</option>
+                      <option value="SRFlip">Support/Resistance Flip</option>
+                      <option value="DoubleBottom">Double Bottom Neckline</option>
+                    </select>
+                  ) : activeConcept === 'indicators' ? (
+                    <select
+                      value={selectedMacroEvent}
+                      onChange={(e) => { setSelectedMacroEvent(e.target.value); setNewsSimulationStep(0); }}
+                      className="w-full p-2.5 rounded-xl bg-gray-55 dark:bg-white/[0.03] border border-white/10 text-xs font-bold text-gray-900 dark:text-white"
+                    >
+                      <option value="EMA">9/21 EMA Golden Cross</option>
+                      <option value="RSIDivergence">RSI Rejection Sweep</option>
+                      <option value="Bollinger">BB Bands Squeeze Break</option>
+                    </select>
+                  ) : activeConcept === 'volume' ? (
+                    <select
+                      value={selectedMacroEvent}
+                      onChange={(e) => { setSelectedMacroEvent(e.target.value); setNewsSimulationStep(0); }}
+                      className="w-full p-2.5 rounded-xl bg-gray-55 dark:bg-white/[0.03] border border-white/10 text-xs font-bold text-gray-900 dark:text-white"
+                    >
+                      <option value="POCRename">Point of Control Bounce</option>
+                      <option value="DeltaExhaust">CVD Buying Exhaustion</option>
+                      <option value="ProfileShift">Single Print Mitigation</option>
+                    </select>
+                  ) : (
+                    <select
+                      value={selectedMacroEvent}
+                      onChange={(e) => { setSelectedMacroEvent(e.target.value); setNewsSimulationStep(0); }}
+                      className="w-full p-2.5 rounded-xl bg-gray-55 dark:bg-white/[0.03] border border-white/10 text-xs font-bold text-gray-900 dark:text-white"
+                    >
+                      <option value="FOMC">FOMC Rate Change</option>
+                      <option value="CPI">CPI Inflation surprise (+0.4%)</option>
+                      <option value="NFP">NFP Unemployment surprise</option>
+                    </select>
+                  )}
                 </div>
 
                 <button
                   onClick={runMacroSimulation}
                   disabled={isSimulatingNews}
-                  className="py-2.5 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl text-xs font-bold transition-all shadow-[0_0_12px_rgba(99,102,241,0.25)] flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                  className="py-2.5 bg-indigo-500 hover:bg-indigo-600 text-white rounded-xl text-xs font-bold transition-all shadow-[0_0_12px_rgba(99,102,241,0.25)] flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
                 >
                   <Sparkles size={12} />
-                  {isSimulatingNews ? 'Simulating...' : 'Run SMC Simulation'}
+                  {isSimulatingNews ? 'Simulating...' : 'Run Simulation'}
                 </button>
               </div>
 
-              <div className="flex-1 bg-black/40 rounded-xl border border-white/5 p-4 overflow-y-auto scrollbar-hide flex flex-col justify-center font-mono text-xs text-left">
+              <div className="flex-1 bg-black/40 rounded-xl border border-white/5 p-4 overflow-y-auto scrollbar-hide flex flex-col justify-center font-mono text-[10px] text-left">
                 <AnimatePresence mode="wait">
                   {newsSimulationStep === 0 ? (
                     <motion.div
                       key="idle"
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
-                      className="text-gray-550 text-center space-y-1"
+                      className="text-gray-500 text-center space-y-1"
                     >
-                      <p>💻 SYSTEM READY</p>
-                      <p className="text-[10px]">Select macroeconomic trigger to map algorithmic stop-run sequences.</p>
+                      <p>💻 SIMULATOR READY</p>
+                      <p className="text-[9px]">Select a strategic trigger event to initiate real-time algorithmic back-testing.</p>
                     </motion.div>
                   ) : (
                     <motion.div
                       key="sim"
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
-                      className="space-y-3"
+                      className="space-y-2"
                     >
-                      <div className="flex items-center justify-between text-[10px] text-indigo-400 font-bold border-b border-white/5 pb-1">
+                      <div className="flex items-center justify-between text-[9px] text-indigo-400 font-bold border-b border-white/5 pb-1 uppercase">
                         <span>EVENT: {selectedMacroEvent} SEQUENCE</span>
-                        <span className="animate-pulse">● ACTIVE INGESTION</span>
+                        <span className="animate-pulse">● ACTIVE CALIBRATION</span>
                       </div>
 
-                      <div className="space-y-1.5 text-[11px] leading-relaxed">
-                        <p className={newsSimulationStep >= 1 ? 'text-blue-400 font-bold' : 'text-gray-600'}>
-                          [STEP 1] Market makers accumulate deep passive liquidity above/below major swing points.
-                        </p>
-                        <p className={newsSimulationStep >= 2 ? 'text-red-400 font-bold' : 'text-gray-600'}>
-                          [STEP 2] News release sparks aggressive stop-hunt sweep, taking out retail early longs/shorts.
-                        </p>
-                        <p className={newsSimulationStep >= 3 ? 'text-purple-400 font-bold' : 'text-gray-600'}>
-                          [STEP 3] Price targets premium/discount iFVG and Order Blocks to achieve fair value equilibrium.
-                        </p>
-                        <p className={newsSimulationStep >= 4 ? 'text-emerald-400 font-bold' : 'text-gray-600'}>
-                          [STEP 4] Strong institutional distribution expansion completes the market maker sweep cycle.
-                        </p>
+                      <div className="space-y-1 text-[10px] leading-relaxed">
+                        {activeConcept === 'price_action' ? (
+                          <>
+                            <p className={newsSimulationStep >= 1 ? 'text-blue-400 font-bold' : 'text-gray-600'}>
+                              [STEP 1] Price consolidates in a narrowing chart pattern (symmetric triangle / flag structure).
+                            </p>
+                            <p className={newsSimulationStep >= 2 ? 'text-red-400 font-bold' : 'text-gray-600'}>
+                              [STEP 2] High-volume breakout candlestick closes decisively beyond the pattern boundary.
+                            </p>
+                            <p className={newsSimulationStep >= 3 ? 'text-purple-400 font-bold' : 'text-gray-600'}>
+                              [STEP 3] Corrective pullback sweeps broken level to retest broken boundary as a flip support.
+                            </p>
+                            <p className={newsSimulationStep >= 4 ? 'text-emerald-400 font-bold' : 'text-gray-600'}>
+                              [STEP 4] Rejection candlestick confirms bounce, initiating an intense, high-speed breakout rally.
+                            </p>
+                          </>
+                        ) : activeConcept === 'indicators' ? (
+                          <>
+                            <p className={newsSimulationStep >= 1 ? 'text-blue-400 font-bold' : 'text-gray-600'}>
+                              [STEP 1] Fast moving average begins to steepen aggressively as volume expands in trend direction.
+                            </p>
+                            <p className={newsSimulationStep >= 2 ? 'text-red-400 font-bold' : 'text-gray-600'}>
+                              [STEP 2] Fast EMA crosses slow EMA, flashing a high-priority momentum crossover on buy panel.
+                            </p>
+                            <p className={newsSimulationStep >= 3 ? 'text-purple-400 font-bold' : 'text-gray-600'}>
+                              [STEP 3] RSI surges into overbought territory before pulling back to find dynamic support at 50 level.
+                            </p>
+                            <p className={newsSimulationStep >= 4 ? 'text-emerald-400 font-bold' : 'text-gray-600'}>
+                              [STEP 4] Dynamic continuation cross on MACD signals momentum resumption for high-odds trade entry.
+                            </p>
+                          </>
+                        ) : activeConcept === 'volume' ? (
+                          <>
+                            <p className={newsSimulationStep >= 1 ? 'text-blue-400 font-bold' : 'text-gray-600'}>
+                              [STEP 1] Price cascades down rapidly towards dynamic High Volume Node and Point of Control (POC).
+                            </p>
+                            <p className={newsSimulationStep >= 2 ? 'text-red-400 font-bold' : 'text-gray-600'}>
+                              [STEP 2] Massive passive buy limit orders are loaded in orderbook depth to absorb downward momentum.
+                            </p>
+                            <p className={newsSimulationStep >= 3 ? 'text-purple-400 font-bold' : 'text-gray-600'}>
+                              [STEP 3] Aggressive market sellers dump supply, but CVD completely flattens due to heavy bid absorption.
+                            </p>
+                            <p className={newsSimulationStep >= 4 ? 'text-emerald-400 font-bold' : 'text-gray-600'}>
+                              [STEP 4] Supply exhaust prompts institutional buyers to trigger aggressive market buy orders, spiking Gold up.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className={newsSimulationStep >= 1 ? 'text-blue-400 font-bold' : 'text-gray-600'}>
+                              [STEP 1] Market makers accumulate deep passive liquidity above/below major swing points.
+                            </p>
+                            <p className={newsSimulationStep >= 2 ? 'text-red-400 font-bold' : 'text-gray-600'}>
+                              [STEP 2] News release sparks aggressive stop-hunt sweep, taking out retail early longs/shorts.
+                            </p>
+                            <p className={newsSimulationStep >= 3 ? 'text-purple-400 font-bold' : 'text-gray-600'}>
+                              [STEP 3] Price targets premium/discount iFVG and Order Blocks to achieve fair value equilibrium.
+                            </p>
+                            <p className={newsSimulationStep >= 4 ? 'text-emerald-400 font-bold' : 'text-gray-600'}>
+                              [STEP 4] Strong institutional distribution expansion completes the market maker sweep cycle.
+                            </p>
+                          </>
+                        )}
                       </div>
 
                       {newsSimulationStep === 5 && (
-                        <div className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20 text-center">
-                          ✓ SIMULATION COMPLETE: Algorithmic pricing equilibrium achieved.
+                        <div className="text-[9px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20 text-center">
+                          ✓ SIMULATION COMPLETE: Algorithmic equilibrium achieved.
                         </div>
                       )}
                     </motion.div>
@@ -1215,42 +1565,134 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
           {/* 4. VIP Sound alerts trigger setting */}
           <div className="lg:col-span-2 glass-panel p-5 border border-white/5 rounded-2xl relative overflow-hidden flex flex-col h-[320px]">
             <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-2 flex items-center gap-2">
-              <Volume2 size={16} className="text-yellow-400" /> VIP Sound Board & Audio Alert Calibrator
+              <Volume2 size={16} className="text-yellow-400 animate-pulse" /> VIP Sound Board & Alert Calibrator
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-              Fine-tune and test high-fidelity audio signals. Never miss key SMC events on low timeframes.
+              Fine-tune and test high-fidelity audio triggers. Never miss an active market event on lower timeframes.
             </p>
 
             <div className="space-y-3 flex-1 overflow-y-auto scrollbar-hide">
-              <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
-                <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Order Block Mitigation</span>
-                <button
-                  onClick={() => playSMCAlertSound('ob')}
-                  className="px-2.5 py-1 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 border border-yellow-500/20 rounded text-[11px] font-bold transition-colors"
-                >
-                  Test Alert
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
-                <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Market CHoCH / BOS</span>
-                <button
-                  onClick={() => playSMCAlertSound('choch')}
-                  className="px-2.5 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 border border-blue-500/20 rounded text-[11px] font-bold transition-colors"
-                >
-                  Test Alert
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
-                <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Liquidity Sweep Hunt</span>
-                <button
-                  onClick={() => playSMCAlertSound('sweep')}
-                  className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 rounded text-[11px] font-bold transition-colors"
-                >
-                  Test Alert
-                </button>
-              </div>
+              {activeConcept === 'price_action' ? (
+                <>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Key Support/Resistance Rebound</span>
+                    <button
+                      onClick={() => playSMCAlertSound('ob', 'Key Support/Resistance Rebound')}
+                      className="px-2.5 py-1 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 border border-yellow-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Trendline Breakout Trigger</span>
+                    <button
+                      onClick={() => playSMCAlertSound('choch', 'Trendline Breakout')}
+                      className="px-2.5 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 border border-blue-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Candlestick Rejection Signal</span>
+                    <button
+                      onClick={() => playSMCAlertSound('sweep', 'Candlestick Rejection')}
+                      className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                </>
+              ) : activeConcept === 'indicators' ? (
+                <>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">EMA Golden/Death Cross</span>
+                    <button
+                      onClick={() => playSMCAlertSound('ob', 'EMA Cross Alert')}
+                      className="px-2.5 py-1 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 border border-yellow-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">RSI Overbought/Oversold</span>
+                    <button
+                      onClick={() => playSMCAlertSound('choch', 'RSI Extrema Alert')}
+                      className="px-2.5 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 border border-blue-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">MACD Momentum Divergence</span>
+                    <button
+                      onClick={() => playSMCAlertSound('sweep', 'MACD Divergence Alert')}
+                      className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                </>
+              ) : activeConcept === 'volume' ? (
+                <>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Point of Control (POC) Sweep</span>
+                    <button
+                      onClick={() => playSMCAlertSound('ob', 'POC Sweep Alert')}
+                      className="px-2.5 py-1 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 border border-yellow-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">CVD Delta Divergence Trigger</span>
+                    <button
+                      onClick={() => playSMCAlertSound('choch', 'CVD Divergence Alert')}
+                      className="px-2.5 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 border border-blue-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">High Volume Node Retest</span>
+                    <button
+                      onClick={() => playSMCAlertSound('sweep', 'Volume Node Retest Alert')}
+                      className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Order Block Mitigation</span>
+                    <button
+                      onClick={() => playSMCAlertSound('ob', 'Order Block Mitigation')}
+                      className="px-2.5 py-1 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 border border-yellow-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Market CHoCH / BOS</span>
+                    <button
+                      onClick={() => playSMCAlertSound('choch', 'CHoCH / BOS Breakout')}
+                      className="px-2.5 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 border border-blue-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-gray-50/50 dark:bg-white/[0.02] border border-white/5">
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300">Liquidity Sweep Hunt</span>
+                    <button
+                      onClick={() => playSMCAlertSound('sweep', 'Liquidity Sweep')}
+                      className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 rounded text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Test Alert
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

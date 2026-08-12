@@ -2,6 +2,7 @@ import React, { useState, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Server, Key, User, Eye, EyeOff, Loader2, CheckCircle2, ChevronLeft, LogIn, AlertCircle } from 'lucide-react';
 import { useHaptic } from '../lib/haptic';
+import { secureFetch } from '../lib/firebase';
 
 interface AccountConnectionModalProps {
   isOpen: boolean;
@@ -51,7 +52,7 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
   const handleOAuthLogin = async (platformId: string) => {
     haptic('medium');
     try {
-      const res = await fetch(`/api/oauth/connect/${platformId}`);
+      const res = await secureFetch(`/api/oauth/connect/${platformId}`);
       if (!res.ok) throw new Error('OAuth initiation failed');
       const data = await res.json();
       if (data.redirectUrl) {
@@ -92,7 +93,7 @@ export function AccountConnectionModal({ isOpen, onClose }: AccountConnectionMod
     setErrorDetails(null);
     
     try {
-        const res = await fetch('/api/validate-keys', {
+        const res = await secureFetch('/api/validate-keys', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

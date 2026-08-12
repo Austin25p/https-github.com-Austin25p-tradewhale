@@ -70,6 +70,20 @@ service cloud.firestore {
              data.activeTimeframe is string && data.activeTimeframe.size() <= 20;
     }
 
+    function isValidStrategyProfile(data) {
+      return data.keys().hasAll(['userId', 'profileName', 'conceptType', 'entryConditions', 'exitConditions', 'riskRewardRatio', 'riskPerTradePercent', 'maxDailyDrawdown', 'isActive', 'createdAt', 'updatedAt']) &&
+             data.userId == request.auth.uid &&
+             data.profileName is string && data.profileName.size() <= 100 &&
+             data.conceptType is string && data.conceptType.size() <= 20 &&
+             data.entryConditions is list && data.entryConditions.size() <= 50 &&
+             data.exitConditions is list && data.exitConditions.size() <= 50 &&
+             data.riskRewardRatio is number &&
+             data.riskPerTradePercent is number &&
+             data.maxDailyDrawdown is number &&
+             data.isActive is bool &&
+             ( !('notes' in data) || (data.notes is string && data.notes.size() <= 2000) );
+    }
+
     function isValidUserSettings(data) {
       return ( !('onboardingCompleted' in data) || data.onboardingCompleted is bool ) &&
              ( !('tradingTypes' in data) || data.tradingTypes is list ) &&
@@ -195,6 +209,34 @@ service cloud.firestore {
                          ]);
                          
         allow delete: if isSignedIn() && userId == request.auth.uid && isValidId(settingId) && resource.data.userId == request.auth.uid;
+      }
+
+      match /strategy_profiles/{profileId} {
+        allow get: if isSignedIn() && userId == request.auth.uid && isValidId(profileId);
+        allow list: if isSignedIn() && userId == request.auth.uid;
+        
+        allow create: if isSignedIn() && 
+                         userId == request.auth.uid && 
+                         isValidId(profileId) && 
+                         isValidStrategyProfile(incoming()) && 
+                         incoming().createdAt == request.time &&
+                         incoming().updatedAt == request.time;
+        
+        allow update: if isSignedIn() && 
+                         userId == request.auth.uid && 
+                         isValidId(profileId) && 
+                         resource.data.userId == request.auth.uid &&
+                         isValidStrategyProfile(incoming()) && 
+                         incoming().userId == existing().userId &&
+                         ( !('createdAt' in existing()) || incoming().createdAt == existing().createdAt ) &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'profileName', 'conceptType', 'entryConditions', 'exitConditions', 
+                           'riskRewardRatio', 'riskPerTradePercent', 'maxDailyDrawdown', 'isActive', 
+                           'notes', 'updatedAt', 'createdAt'
+                         ]);
+                         
+        allow delete: if isSignedIn() && userId == request.auth.uid && isValidId(profileId) && resource.data.userId == request.auth.uid;
       }
     }
   }

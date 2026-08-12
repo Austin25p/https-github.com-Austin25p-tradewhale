@@ -29,6 +29,10 @@ export function ScreenshotFileUploader({
   const [dragActive, setDragActive] = useState(false);
 
   const handleFile = async (file: File) => {
+    if (file.size > 50 * 1024 * 1024) {
+      alert("File exceeds the 50MB per-account storage limit.");
+      return;
+    }
     try {
       setUploading(true);
       const url = await uploadFile(file);

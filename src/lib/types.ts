@@ -47,3 +47,20 @@ export interface AppState {
   sentiments: Record<string, DailySentiment>;
   tasks: Task[];
 }
+
+export interface StrategyProfile {
+  id: string;
+  userId: string;
+  profileName: string;
+  conceptType: string;
+  entryConditions: string[];
+  exitConditions: string[];
+  riskRewardRatio: number;
+  riskPerTradePercent: number;
+  maxDailyDrawdown: number;
+  isActive: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

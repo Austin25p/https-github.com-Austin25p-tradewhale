@@ -1,4 +1,4 @@
-import { Trade, DailySentiment, Task } from './types';
+import { Trade, DailySentiment, Task, StrategyProfile } from './types';
 
 export const INITIAL_MOCK_TRADES: Trade[] = [
   {
@@ -158,3 +158,52 @@ export const INITIAL_MOCK_TASKS: Task[] = [
     completed: false
   }
 ];
+
+export const INITIAL_MOCK_STRATEGY_PROFILES: StrategyProfile[] = [
+  {
+    id: 'sp1',
+    userId: 'guest_user_id',
+    profileName: 'EMA Trend Rider',
+    conceptType: 'indicators',
+    entryConditions: ['Price is above 200 EMA', '9 EMA crosses above 21 EMA', 'MACD Histogram turns positive'],
+    exitConditions: ['Price closes below 21 EMA', 'Trailing Stop Loss hit'],
+    riskRewardRatio: 2.5,
+    riskPerTradePercent: 1.5,
+    maxDailyDrawdown: 4,
+    isActive: true,
+    notes: 'Classic momentum strategy built on moving average crossovers. Best used in trending markets.',
+    createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+    updatedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'sp2',
+    userId: 'guest_user_id',
+    profileName: 'SMC Fair Value Gap Reversal',
+    conceptType: 'smc',
+    entryConditions: ['Market Structure Shift (MSS)', 'Price taps into premium/discount FVG', 'Liquidity sweep of session high/low'],
+    exitConditions: ['Opposing Order Block reached', 'Stop Loss below swing high/low'],
+    riskRewardRatio: 3.5,
+    riskPerTradePercent: 1.0,
+    maxDailyDrawdown: 5,
+    isActive: false,
+    notes: 'Institutional orderflow strategy utilizing Fair Value Gaps and Market Structure Shifts.',
+    createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+    updatedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'sp3',
+    userId: 'guest_user_id',
+    profileName: 'Volume Breakout Trader',
+    conceptType: 'volume',
+    entryConditions: ['Consolidation range boundary break', 'Volume is > 1.5x average volume', 'RSI is between 50 and 65'],
+    exitConditions: ['Volume dries up', 'Fixed Take Profit target hit'],
+    riskRewardRatio: 2.0,
+    riskPerTradePercent: 2.0,
+    maxDailyDrawdown: 5,
+    isActive: false,
+    notes: 'Designed for high-volatility breakouts from consolidated zones.',
+    createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    updatedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+  }
+];
+

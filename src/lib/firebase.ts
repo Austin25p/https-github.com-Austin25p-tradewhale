@@ -55,9 +55,34 @@ export const uploadFile = async (file: File, folder: string = 'screenshots'): Pr
       reader.readAsDataURL(file);
     });
   }
+
+  // --- FIREBASE STORAGE ---
   if (!auth.currentUser) throw new Error("Authentication required");
   const uniqueName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
   const fileRef = ref(storage, `users/${auth.currentUser.uid}/${folder}/${uniqueName}`);
   const snapshot = await uploadBytes(fileRef, file);
   return await getDownloadURL(snapshot.ref);
+};
+
+export const secureFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
+  const headers = { ...(options.headers || {}) } as Record<string, string>;
+  
+  if (auth.currentUser) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      headers['Authorization'] = `Bearer ${token}`;
+    } catch (e) {
+      console.error("Failed to get Firebase Auth ID Token:", e);
+    }
+  } else {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      headers['X-Guest-User'] = 'true';
+    }
+  }
+  
+  return fetch(url, {
+    ...options,
+    headers
+  });
 };

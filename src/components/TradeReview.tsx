@@ -9,11 +9,13 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, Italic, List, ListOrdered } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { secureFetch } from '../lib/firebase';
 
 interface TradeReviewProps {
   trades: Trade[];
   onUpdateTrade?: (trade: Trade) => void;
   onDeleteTrade?: (tradeId: string) => void;
+  onAddTrade?: (trade: Trade) => void;
 }
 
 const MenuBar = ({ editor }: { editor: any }) => {
@@ -218,12 +220,120 @@ function generateMockChart(trade: Trade): string {
   return canvas.toDataURL('image/png');
 }
 
-export function TradeReview({ trades, onUpdateTrade, onDeleteTrade }: TradeReviewProps) {
+export function TradeReview({ trades, onUpdateTrade, onDeleteTrade, onAddTrade }: TradeReviewProps) {
   const haptic = useHaptic();
   
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [dailyNote, setDailyNote] = useState<string>('');
+
+  const [activeTab, setActiveTab] = useState<'journal' | 'predictor'>('journal');
+
+  // AI Setup Predictor Form State
+  const [predAssetClass, setPredAssetClass] = useState<'Stocks' | 'Crypto' | 'Forex'>('Forex');
+  const [predSymbol, setPredSymbol] = useState('EUR/USD');
+  const [predDirection, setPredDirection] = useState<'Long' | 'Short'>('Long');
+  const [predEntryPrice, setPredEntryPrice] = useState('1.0850');
+  const [predSetup, setPredSetup] = useState('Order Block Sweep');
+  const [predMarketSession, setPredMarketSession] = useState('London');
+  const [predRMultiple, setPredRMultiple] = useState('2.5');
+  const [predMood, setPredMood] = useState<'Disciplined' | 'FOMO' | 'Tilted' | 'Confident' | 'Anxious'>('Confident');
+  const [predNotes, setPredNotes] = useState('');
+  const [predLoading, setPredLoading] = useState(false);
+  const [predictionResult, setPredictionResult] = useState<{
+    winProbability: number;
+    lossProbability: number;
+    expectedValue: string;
+    predictionRating: string;
+    dimensionAnalysis: {
+      setupMatching: string;
+      sessionAssetFactor: string;
+      psychologicalFactor: string;
+    };
+    recommendations: string[];
+  } | null>(null);
+
+  const handlePredictSetup = async () => {
+    if (!predSymbol.trim()) {
+      toast.error("Please provide a trading symbol (e.g., BTCUSD).");
+      return;
+    }
+    if (!predSetup.trim()) {
+      toast.error("Please provide a setup/strategy name (e.g., Order Block Sweep).");
+      return;
+    }
+
+    setPredLoading(true);
+    const tid = toast.loading("Ingesting historical performance and running predictive AI analysis...");
+
+    try {
+      const response = await secureFetch("/api/gemini/predict-outcome", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          newSetup: {
+            assetClass: predAssetClass,
+            symbol: predSymbol,
+            direction: predDirection,
+            entryPrice: Number(predEntryPrice) || 0,
+            setup: predSetup,
+            marketSession: predMarketSession,
+            rMultiple: Number(predRMultiple) || 0,
+            mood: predMood,
+            notes: predNotes
+          },
+          historicalTrades: trades
+        })
+      });
+
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Failed to retrieve AI predictions.");
+      }
+
+      setPredictionResult(result.data);
+      toast.success("AI trade setup outcome prediction completed!", { id: tid });
+    } catch (err: any) {
+      console.error(err);
+      toast.error(`Prediction failed: ${err.message || err}`, { id: tid });
+    } finally {
+      setPredLoading(false);
+    }
+  };
+
+  const handleConvertSetupToTrade = () => {
+    if (!onAddTrade) {
+      toast.error("Add trade functionality is not available.");
+      return;
+    }
+
+    const entryDate = new Date().toISOString();
+    const exitDate = new Date(Date.now() + 3600 * 1000).toISOString(); // 1 hour later
+    
+    const newTrade: Trade = {
+      id: `trade-${Date.now()}`,
+      assetClass: predAssetClass,
+      symbol: predSymbol,
+      direction: predDirection,
+      entryDate,
+      exitDate,
+      entryPrice: Number(predEntryPrice) || 1.0,
+      exitPrice: Number(predEntryPrice) || 1.0,
+      quantity: 1,
+      fees: 0,
+      rMultiple: Number(predRMultiple) || 1,
+      setup: predSetup,
+      netPnL: 0, // Pending
+      executionErrors: [],
+      notes: `Predicted by AI setup predictor (Win probability: ${predictionResult?.winProbability || 'N/A'}%). Current Mood: ${predMood}. Notes: ${predNotes}`,
+      marketSession: predMarketSession,
+      sentimentTags: [predMood, 'AI Predicted'],
+      analysis: predictionResult ? `AI Setup prediction: ${predictionResult.predictionRating}. Win Probability: ${predictionResult.winProbability}%. ${predictionResult.dimensionAnalysis.setupMatching}` : undefined
+    };
+
+    onAddTrade(newTrade);
+    toast.success("Trade setup successfully logged to your Firestore Journal as a pending trade (0.00 PnL)!");
+  };
 
   // AI Journal & Analysis State Variables
   const [activeTrade, setActiveTrade] = useState<Trade | null>(null);
@@ -322,6 +432,10 @@ export function TradeReview({ trades, onUpdateTrade, onDeleteTrade }: TradeRevie
       toast.error("Invalid file format. Please upload an image chart screenshot.");
       return;
     }
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error("File exceeds 50MB. Please upload a file within the 50MB storage limit.");
+      return;
+    }
     const reader = new FileReader();
     reader.onloadend = () => {
       const base64String = reader.result as string;
@@ -374,7 +488,7 @@ export function TradeReview({ trades, onUpdateTrade, onDeleteTrade }: TradeRevie
     const tid = toast.loading("AI Engine ingesting screenshot & OCRing trade points...");
 
     try {
-      const response = await fetch("/api/gemini/journal-screenshot", {
+      const response = await secureFetch("/api/gemini/journal-screenshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -446,231 +560,652 @@ export function TradeReview({ trades, onUpdateTrade, onDeleteTrade }: TradeRevie
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Daily overview, performance metrics, and focused journaling.</p>
         </div>
 
-        <div className="flex items-center space-x-4 bg-white dark:bg-[#151516] p-1.5 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm">
-           <button onClick={() => { haptic('light'); setCurrentMonth(subMonths(currentMonth, 1)); }} className="p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-lg text-gray-600 dark:text-gray-400 transition-colors">
-             <ChevronLeft size={18} />
-           </button>
-           <div className="w-[140px] text-center font-bold text-gray-900 dark:text-white text-sm tracking-wide">
-             {format(currentMonth, 'MMMM yyyy')}
-           </div>
-           <button onClick={() => { haptic('light'); setCurrentMonth(addMonths(currentMonth, 1)); }} className="p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-lg text-gray-600 dark:text-gray-400 transition-colors">
-             <ChevronRight size={18} />
-           </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          {/* Active Tab Toggle */}
+          <div className="flex items-center bg-gray-100 dark:bg-white/5 p-1 rounded-xl border border-gray-200/50 dark:border-white/5 shadow-sm">
+            <button
+              onClick={() => { haptic('light'); setActiveTab('journal'); }}
+              className={clsx(
+                "px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer",
+                activeTab === 'journal'
+                  ? "bg-white dark:bg-[#151516] text-blue-600 dark:text-blue-400 shadow-sm"
+                  : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+              )}
+            >
+              Calendar Journal
+            </button>
+            <button
+              onClick={() => { haptic('light'); setActiveTab('predictor'); }}
+              className={clsx(
+                "px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center space-x-1.5 cursor-pointer",
+                activeTab === 'predictor'
+                  ? "bg-white dark:bg-[#151516] text-blue-600 dark:text-blue-400 shadow-sm"
+                  : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+              )}
+            >
+              <Brain size={13} className="text-blue-500" />
+              <span>AI Setup Predictor</span>
+            </button>
+          </div>
+
+          {activeTab === 'journal' && (
+            <div className="flex items-center justify-between space-x-4 bg-white dark:bg-[#151516] p-1.5 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm">
+               <button onClick={() => { haptic('light'); setCurrentMonth(subMonths(currentMonth, 1)); }} className="p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-lg text-gray-600 dark:text-gray-400 transition-colors">
+                 <ChevronLeft size={18} />
+               </button>
+               <div className="w-[120px] text-center font-bold text-gray-900 dark:text-white text-sm tracking-wide">
+                 {format(currentMonth, 'MMMM yyyy')}
+               </div>
+               <button onClick={() => { haptic('light'); setCurrentMonth(addMonths(currentMonth, 1)); }} className="p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-lg text-gray-600 dark:text-gray-400 transition-colors">
+                 <ChevronRight size={18} />
+               </button>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Overview Stats for the Month */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Net PnL</p>
-            <p className={clsx("text-2xl font-display font-bold", monthStats.netPnL >= 0 ? "text-emerald-500" : "text-rose-500")}>
-              {monthStats.netPnL >= 0 ? '+' : ''}${monthStats.netPnL.toFixed(2)}
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center text-blue-500"><BarChart2 size={20} /></div>
-        </div>
-        <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Win Rate</p>
-            <p className="text-2xl font-display font-bold text-gray-900 dark:text-white">{monthStats.winRate.toFixed(1)}%</p>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center text-emerald-500"><Target size={20} /></div>
-        </div>
-        <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Profit Factor</p>
-            <p className="text-2xl font-display font-bold text-gray-900 dark:text-white">{monthStats.profitFactor.toFixed(2)}</p>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-purple-50 dark:bg-purple-500/10 flex items-center justify-center text-purple-500"><CalcIcon size={20} /></div>
-        </div>
-        <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Total Trades</p>
-            <p className="text-2xl font-display font-bold text-gray-900 dark:text-white">{monthStats.total}</p>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center text-amber-500"><Hash size={20} /></div>
-        </div>
-      </div>
-
-      <div className="flex-1 grid grid-cols-1 xl:grid-cols-3 gap-6 min-h-[600px] mb-8">
-        
-        {/* Calendar View */}
-        <div className="xl:col-span-2 bg-white dark:bg-[#151516] rounded-xl border border-gray-200 dark:border-white/5 shadow-sm p-4 md:p-6 flex flex-col">
-          <div className="grid grid-cols-7 gap-2 md:gap-3 mb-3">
-            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
-              <div key={day} className="text-right text-[10px] md:text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">
-                {day}
+      {activeTab === 'journal' ? (
+        <>
+          {/* Overview Stats for the Month */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Net PnL</p>
+                <p className={clsx("text-2xl font-display font-bold", monthStats.netPnL >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                  {monthStats.netPnL >= 0 ? '+' : ''}${monthStats.netPnL.toFixed(2)}
+                </p>
               </div>
-            ))}
+              <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center text-blue-500"><BarChart2 size={20} /></div>
+            </div>
+            <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Win Rate</p>
+                <p className="text-2xl font-display font-bold text-gray-900 dark:text-white">{monthStats.winRate.toFixed(1)}%</p>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center text-emerald-500"><Target size={20} /></div>
+            </div>
+            <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Profit Factor</p>
+                <p className="text-2xl font-display font-bold text-gray-900 dark:text-white">{monthStats.profitFactor.toFixed(2)}</p>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-purple-50 dark:bg-purple-500/10 flex items-center justify-center text-purple-500"><CalcIcon size={20} /></div>
+            </div>
+            <div className="bg-white dark:bg-[#151516] p-4 rounded-xl border border-gray-200 dark:border-white/5 shadow-sm flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Total Trades</p>
+                <p className="text-2xl font-display font-bold text-gray-900 dark:text-white">{monthStats.total}</p>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center text-amber-500"><Hash size={20} /></div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-7 gap-2 md:gap-3 flex-1">
-            {Array.from({ length: startingDayIndex === 0 ? 6 : startingDayIndex - 1 }).map((_, i) => (
-              <div key={"padding-" + i} className="rounded-xl border border-dashed border-gray-100 dark:border-white/5 bg-transparent opacity-50 min-h-[70px] md:min-h-[100px]" />
-            ))}
+          <div className="flex-1 grid grid-cols-1 xl:grid-cols-3 gap-6 min-h-[600px] mb-8">
             
-            {daysInMonth.map((day) => {
-              const dateStr = format(day, 'yyyy-MM-dd');
-              const dayTrades = tradesByDate.get(dateStr) || [];
-              const dayPnL = dayTrades.reduce((sum, t) => sum + t.netPnL, 0);
-              const isSelected = isSameDay(day, selectedDate);
-              const isTodayDate = isToday(day);
-              
-              return (
-                <div 
-                  key={dateStr}
-                  onClick={() => { haptic('light'); setSelectedDate(day); }}
+            {/* Calendar View */}
+            <div className="xl:col-span-2 bg-white dark:bg-[#151516] rounded-xl border border-gray-200 dark:border-white/5 shadow-sm p-4 md:p-6 flex flex-col">
+              <div className="grid grid-cols-7 gap-2 md:gap-3 mb-3">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
+                  <div key={day} className="text-right text-[10px] md:text-[11px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">
+                    {day}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 md:gap-3 flex-1">
+                {Array.from({ length: startingDayIndex === 0 ? 6 : startingDayIndex - 1 }).map((_, i) => (
+                  <div key={"padding-" + i} className="rounded-xl border border-dashed border-gray-100 dark:border-white/5 bg-transparent opacity-50 min-h-[70px] md:min-h-[100px]" />
+                ))}
+                
+                {daysInMonth.map((day) => {
+                  const dateStr = format(day, 'yyyy-MM-dd');
+                  const dayTrades = tradesByDate.get(dateStr) || [];
+                  const dayPnL = dayTrades.reduce((sum, t) => sum + t.netPnL, 0);
+                  const isSelected = isSameDay(day, selectedDate);
+                  const isTodayDate = isToday(day);
+                  
+                  return (
+                    <div 
+                      key={dateStr}
+                      onClick={() => { haptic('light'); setSelectedDate(day); }}
+                      className={clsx(
+                        'rounded-xl border p-2 flex flex-col min-h-[70px] md:min-h-[100px] transition-all cursor-pointer group shadow-sm',
+                        getDayColor(dayPnL, dayTrades.length),
+                        isSelected ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-[#f7f9ff] dark:ring-offset-[#151516] scale-105 z-10' : 'hover:scale-[1.02]',
+                        !isSameMonth(day, currentMonth) && 'opacity-40'
+                      )}
+                    >
+                      <div className="flex justify-between items-start mb-2">
+                        <span className={clsx("text-[11px] md:text-xs font-bold w-5 h-5 md:w-6 md:h-6 flex items-center justify-center rounded-full", isTodayDate ? "bg-blue-500 text-white shadow-md shadow-blue-500/20" : "text-gray-600 dark:text-gray-400")}>
+                          {format(day, 'd')}
+                        </span>
+                        {dayTrades.length > 0 && (
+                          <span className="text-[9px] md:text-[10px] font-bold text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-black/20 px-1.5 py-0.5 rounded-full border border-gray-100 dark:border-white/5 shadow-sm">
+                            {dayTrades.length} <span className="hidden md:inline">trades</span>
+                          </span>
+                        )}
+                      </div>
+                      
+                      {dayTrades.length > 0 && (
+                        <div className="mt-auto flex flex-col items-end">
+                          <span className={clsx("text-xs md:text-sm font-bold font-mono tracking-tight", dayPnL >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                            {dayPnL >= 0 ? '+' : ''}${Math.abs(dayPnL).toFixed(0)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Selected Day Details */}
+            <div className="xl:col-span-1 bg-white dark:bg-[#151516] rounded-xl border border-gray-200 dark:border-white/5 shadow-sm p-5 flex flex-col overflow-hidden max-h-[1000px] xl:max-h-[calc(100vh-140px)]">
+               <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100 dark:border-white/5">
+                  <div>
+                     <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center space-x-2">
+                       <span>{format(selectedDate, 'EEEE, d MMMM')}</span>
+                     </h2>
+                     <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 font-mono tracking-widest uppercase font-bold">
+                       {selectedDayTrades.length} Trades Completed
+                     </p>
+                  </div>
+                  <div className="text-right">
+                     <p className={clsx("text-2xl font-display font-bold drop-shadow-sm", selectedDayPnL > 0 ? "text-emerald-500" : selectedDayPnL < 0 ? "text-rose-500" : "text-gray-400")}>
+                       {selectedDayPnL >= 0 && selectedDayPnL !== 0 ? '+' : ''}${selectedDayPnL.toFixed(2)}
+                     </p>
+                  </div>
+               </div>
+
+               <div className="flex-1 overflow-y-auto custom-scrollbar space-y-6 pr-1 pb-4">
+                  {/* Daily Journal Note */}
+                  <div className="space-y-3">
+                     <div className="flex justify-between items-center">
+                        <h3 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest flex items-center">
+                           <FileText size={14} className="mr-1.5" /> Daily Note
+                        </h3>
+                        <button 
+                           onClick={handleSaveNote}
+                           className="text-[10px] font-bold tracking-widest text-blue-500 hover:text-blue-600 bg-blue-50 dark:bg-blue-500/10 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer"
+                        >
+                           SAVE NOTE
+                        </button>
+                     </div>
+                     
+                     <TiptapEditor value={dailyNote} onChange={setDailyNote} />
+                  </div>
+
+                  {/* Day's Trades */}
+                  <div className="space-y-3 pt-4 border-t border-gray-100 dark:border-white/5">
+                     <div className="flex items-center justify-between">
+                        <h3 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
+                           Execution Log
+                        </h3>
+                        <span className="text-[10px] text-gray-400 italic">Click card to AI Journal</span>
+                     </div>
+
+                     {selectedDayTrades.length === 0 ? (
+                        <div className="bg-gray-50 dark:bg-white/[0.02] border border-dashed border-gray-200 dark:border-white/10 rounded-xl p-6 text-center text-gray-400">
+                           <p className="text-sm font-medium">No executions recorded on this day.</p>
+                        </div>
+                     ) : (
+                        <div className="space-y-3">
+                          {selectedDayTrades.map(trade => (
+                            <div 
+                              key={trade.id} 
+                              onClick={() => { haptic('light'); setActiveTrade(trade); }}
+                              className="bg-gray-50/50 hover:bg-white dark:bg-[#1A1A1B] border border-gray-200 dark:border-white/5 rounded-xl p-3 hover:border-blue-400/50 shadow-sm transition-colors group cursor-pointer"
+                            >
+                               <div className="flex justify-between items-center mb-2">
+                                  <div className="flex items-center space-x-2">
+                                     <span className={clsx("flex items-center justify-center p-1 rounded-md", trade.direction === 'Long' ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-500" : "bg-rose-50 dark:bg-rose-500/10 text-rose-500")}>
+                                       {trade.direction === 'Long' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+                                     </span>
+                                     <span className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-sm">{trade.symbol}</span>
+                                  </div>
+                                  <span className={clsx("font-mono font-bold text-sm", trade.netPnL >= 0 ? "text-emerald-500" : "text-rose-500")}>
+                                    {trade.netPnL >= 0 ? '+' : ''}${trade.netPnL.toFixed(2)}
+                                  </span>
+                               </div>
+                               
+                               {/* Display sentiment tags directly if analyzed */}
+                               {trade.sentimentTags && trade.sentimentTags.length > 0 && (
+                                 <div className="flex flex-wrap gap-1 mb-2 mt-1">
+                                   {trade.sentimentTags.slice(0, 3).map((tag, i) => (
+                                     <span key={i} className="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider bg-indigo-50/50 dark:bg-indigo-500/10 text-indigo-500 border border-indigo-100/50 dark:border-indigo-500/10">
+                                       {tag}
+                                     </span>
+                                   ))}
+                                   {trade.sentimentTags.length > 3 && (
+                                     <span className="text-[8px] text-gray-400 font-bold self-center">+{trade.sentimentTags.length - 3}</span>
+                                   )}
+                                 </div>
+                               )}
+
+                               <div className="flex justify-between items-center text-[11px] mt-3 pt-3 border-t border-gray-100 dark:border-white/5">
+                                  <span className="text-gray-500 dark:text-gray-400 font-mono font-medium">
+                                     {format(new Date(trade.entryDate), 'HH:mm')} - {format(new Date(trade.exitDate), 'HH:mm')}
+                                  </span>
+                                  <div className="flex items-center space-x-2">
+                                     <select 
+                                       value={trade.marketSession || ''}
+                                       onChange={(e) => {
+                                         e.stopPropagation();
+                                         if (onUpdateTrade) {
+                                           onUpdateTrade({ ...trade, marketSession: e.target.value });
+                                         }
+                                       }}
+                                       onClick={(e) => e.stopPropagation()}
+                                       className="bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded px-1.5 py-0.5 text-[9px] text-gray-600 dark:text-gray-300 font-bold uppercase tracking-wider focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                                     >
+                                       <option value="">No Session</option>
+                                       <option value="Asian">Asian</option>
+                                       <option value="London">London</option>
+                                       <option value="NY Overlap">NY Overlap</option>
+                                       <option value="New York">New York</option>
+                                       <option value="Sydney">Sydney</option>
+                                     </select>
+                                     <span className="bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/5 px-2 py-0.5 rounded text-gray-600 dark:text-gray-300 font-bold max-w-[120px] truncate uppercase tracking-wider text-[9px]">
+                                        {trade.setup || 'No Setup'}
+                                     </span>
+                                  </div>
+                               </div>
+                            </div>
+                          ))}
+                        </div>
+                     )}
+                  </div>
+               </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        /* ML SETUP PREDICTOR TAB */
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8 items-start">
+          
+          {/* Left Column: Form Setup Fields (5 cols) */}
+          <div className="lg:col-span-5 bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl shadow-sm p-6 space-y-5">
+            <div>
+              <h2 className="text-md font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
+                <Brain size={16} className="text-blue-500" />
+                <span>Trade Setup Configuration</span>
+              </h2>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Specify details of your upcoming trade setup to evaluate win probability.</p>
+            </div>
+
+            {/* Quick Fill suggestions bar */}
+            <div className="flex flex-wrap gap-1 items-center bg-gray-50 dark:bg-white/[0.02] p-2 rounded-xl border border-gray-200/50 dark:border-white/5">
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mr-1">Presets:</span>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setPredSymbol('BTC/USDT'); setPredAssetClass('Crypto'); setPredSetup('FVG Mitigation'); setPredMarketSession('London'); }}
+                className="text-[10px] font-bold bg-white dark:bg-white/5 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-white/5 hover:border-blue-400 px-2 py-1 rounded transition-colors cursor-pointer"
+              >
+                BTC FVG
+              </button>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setPredSymbol('EUR/USD'); setPredAssetClass('Forex'); setPredSetup('Order Block Sweep'); setPredMarketSession('New York'); }}
+                className="text-[10px] font-bold bg-white dark:bg-white/5 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-white/5 hover:border-blue-400 px-2 py-1 rounded transition-colors cursor-pointer"
+              >
+                EUR OB
+              </button>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setPredSymbol('AAPL'); setPredAssetClass('Stocks'); setPredSetup('Opening Range Breakout'); setPredMarketSession('New York'); }}
+                className="text-[10px] font-bold bg-white dark:bg-white/5 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-white/5 hover:border-blue-400 px-2 py-1 rounded transition-colors cursor-pointer"
+              >
+                AAPL ORB
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Asset Class</label>
+                <select
+                  value={predAssetClass}
+                  onChange={(e) => setPredAssetClass(e.target.value as any)}
+                  className="w-full text-sm bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-gray-800 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="Forex">Forex</option>
+                  <option value="Crypto">Crypto</option>
+                  <option value="Stocks">Stocks</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Symbol</label>
+                <input
+                  type="text"
+                  value={predSymbol}
+                  onChange={(e) => setPredSymbol(e.target.value)}
+                  placeholder="e.g. EUR/USD or BTC/USDT"
+                  className="w-full text-sm bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-gray-800 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Trade Direction</label>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => { haptic('light'); setPredDirection('Long'); }}
                   className={clsx(
-                    'rounded-xl border p-2 flex flex-col min-h-[70px] md:min-h-[100px] transition-all cursor-pointer group shadow-sm',
-                    getDayColor(dayPnL, dayTrades.length),
-                    isSelected ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-[#f7f9ff] dark:ring-offset-[#151516] scale-105 z-10' : 'hover:scale-[1.02]',
-                    !isSameMonth(day, currentMonth) && 'opacity-40'
+                    "py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer",
+                    predDirection === 'Long'
+                      ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30 font-extrabold"
+                      : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/5 hover:border-gray-300 dark:hover:border-white/15"
                   )}
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <span className={clsx("text-[11px] md:text-xs font-bold w-5 h-5 md:w-6 md:h-6 flex items-center justify-center rounded-full", isTodayDate ? "bg-blue-500 text-white shadow-md shadow-blue-500/20" : "text-gray-600 dark:text-gray-400")}>
-                      {format(day, 'd')}
-                    </span>
-                    {dayTrades.length > 0 && (
-                      <span className="text-[9px] md:text-[10px] font-bold text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-black/20 px-1.5 py-0.5 rounded-full border border-gray-100 dark:border-white/5 shadow-sm">
-                        {dayTrades.length} <span className="hidden md:inline">trades</span>
-                      </span>
-                    )}
-                  </div>
-                  
-                  {dayTrades.length > 0 && (
-                    <div className="mt-auto flex flex-col items-end">
-                      <span className={clsx("text-xs md:text-sm font-bold font-mono tracking-tight", dayPnL >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
-                        {dayPnL >= 0 ? '+' : ''}${Math.abs(dayPnL).toFixed(0)}
-                      </span>
-                    </div>
+                  🟢 BUY / LONG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { haptic('light'); setPredDirection('Short'); }}
+                  className={clsx(
+                    "py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer",
+                    predDirection === 'Short'
+                      ? "bg-rose-500/10 text-rose-500 border-rose-500/30 font-extrabold"
+                      : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/5 hover:border-gray-300 dark:hover:border-white/15"
                   )}
+                >
+                  🔴 SELL / SHORT
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Entry Price Target</label>
+                <input
+                  type="text"
+                  value={predEntryPrice}
+                  onChange={(e) => setPredEntryPrice(e.target.value)}
+                  placeholder="e.g. 1.0850"
+                  className="w-full text-sm bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-gray-800 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Risk-Reward (R-Multiple)</label>
+                <input
+                  type="text"
+                  value={predRMultiple}
+                  onChange={(e) => setPredRMultiple(e.target.value)}
+                  placeholder="e.g. 3.0"
+                  className="w-full text-sm bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-gray-800 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Setup Strategy</label>
+                <input
+                  type="text"
+                  value={predSetup}
+                  onChange={(e) => setPredSetup(e.target.value)}
+                  placeholder="e.g. Order Block Sweep"
+                  className="w-full text-sm bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-gray-800 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Market Session</label>
+                <select
+                  value={predMarketSession}
+                  onChange={(e) => setPredMarketSession(e.target.value)}
+                  className="w-full text-sm bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-gray-800 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="London">London</option>
+                  <option value="New York">New York</option>
+                  <option value="NY Overlap">NY Overlap</option>
+                  <option value="Asian">Asian</option>
+                  <option value="Sydney">Sydney</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Your Current Emotional Mood</label>
+              <div className="flex flex-wrap gap-1.5">
+                {(['Confident', 'Disciplined', 'Anxious', 'FOMO', 'Tilted'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => { haptic('light'); setPredMood(m); }}
+                    className={clsx(
+                      "px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer",
+                      predMood === m
+                        ? "bg-blue-500 text-white border-blue-600 font-extrabold shadow-sm"
+                        : "bg-gray-50 dark:bg-white/5 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-white/5 hover:border-gray-300 dark:hover:border-white/15"
+                    )}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Mental Setup Notes</label>
+              <textarea
+                value={predNotes}
+                onChange={(e) => setPredNotes(e.target.value)}
+                placeholder="Describe current market structure confirmation, or any hesitation/rushing emotions felt..."
+                className="w-full h-24 p-3 text-xs bg-gray-50 dark:bg-white/[0.01] border border-gray-250 dark:border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none font-sans text-gray-800 dark:text-gray-200"
+              />
+            </div>
+
+            <button
+              onClick={handlePredictSetup}
+              disabled={predLoading}
+              className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 dark:disabled:bg-white/5 text-white disabled:text-gray-500 font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              {predLoading ? (
+                <>
+                  <Cpu className="w-4 h-4 animate-spin text-white" />
+                  <span>AI ML CALCULATING EXPECTANCY...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-white" />
+                  <span>PREDICT OUTCOME PROBABILITY</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Right Column: AI Analysis Outcomes (7 cols) */}
+          <div className="lg:col-span-7 space-y-6">
+            
+            {!predictionResult && !predLoading ? (
+              <div className="bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl p-12 text-center flex flex-col items-center justify-center min-h-[480px]">
+                <div className="w-16 h-16 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500 mb-4 animate-pulse">
+                  <Brain size={32} />
                 </div>
-              );
-            })}
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Awaiting Setup Specifications</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm mt-2 leading-relaxed">
+                  Provide trade specifications and emotional parameters on the left. The Gemini-3.6 ML engine will evaluate patterns from your Firestore trade logs to output risk warnings and expectancy.
+                </p>
+                <div className="grid grid-cols-3 gap-4 mt-8 w-full max-w-md">
+                  <div className="p-3 rounded-xl border border-gray-150 dark:border-white/5 bg-gray-50 dark:bg-white/[0.01] text-center">
+                    <p className="text-[10px] font-mono font-bold text-blue-500">1. Pattern Ingestion</p>
+                    <p className="text-[9px] text-gray-400 mt-1">Cross-analyzes all setups & sessions</p>
+                  </div>
+                  <div className="p-3 rounded-xl border border-gray-150 dark:border-white/5 bg-gray-50 dark:bg-white/[0.01] text-center">
+                    <p className="text-[10px] font-mono font-bold text-emerald-500">2. Emotional Audit</p>
+                    <p className="text-[9px] text-gray-400 mt-1">Flags emotional & tilted trades</p>
+                  </div>
+                  <div className="p-3 rounded-xl border border-gray-150 dark:border-white/5 bg-gray-50 dark:bg-white/[0.01] text-center">
+                    <p className="text-[10px] font-mono font-bold text-indigo-500">3. Safe Sizing</p>
+                    <p className="text-[9px] text-gray-400 mt-1">Gives objective trade advice</p>
+                  </div>
+                </div>
+              </div>
+            ) : predLoading ? (
+              <div className="bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl p-12 text-center flex flex-col items-center justify-center min-h-[480px] space-y-6">
+                <div className="relative flex items-center justify-center w-24 h-24">
+                  <div className="absolute inset-0 rounded-full border-4 border-blue-500/20 animate-ping"></div>
+                  <div className="absolute inset-2 rounded-full border-4 border-dashed border-blue-500/40 animate-spin"></div>
+                  <div className="w-14 h-14 rounded-full bg-blue-500 flex items-center justify-center text-white shadow-xl">
+                    <Cpu size={24} className="animate-pulse" />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-md font-bold text-gray-900 dark:text-white">AI Engine Running Pattern Matches...</h3>
+                  <p className="text-xs text-gray-400 mt-1 max-w-xs mx-auto">Evaluating win rate histories, session profitability, and mindset correlation in Firestore logs...</p>
+                </div>
+                
+                <div className="w-full max-w-sm bg-gray-100 dark:bg-white/5 h-1.5 rounded-full overflow-hidden">
+                  <div className="bg-blue-500 h-full w-[45%] rounded-full animate-[loading_2s_infinite]"></div>
+                </div>
+              </div>
+            ) : (
+              /* PREDICTION OUTCOMES LOADED */
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="space-y-6"
+              >
+                {/* Upper Cards: Main stats outcome */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Probability Ring/Bargraph Card */}
+                  <div className="bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl p-5 shadow-sm space-y-4">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Calculated Win/Loss Probability</p>
+                    
+                    <div className="space-y-3">
+                      <div className="flex justify-between items-end">
+                        <div>
+                          <span className="text-[10px] font-bold text-emerald-500 tracking-wider">WIN PROBABILITY</span>
+                          <p className="text-3xl font-display font-black text-emerald-500">{predictionResult?.winProbability ?? 0}%</p>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] font-bold text-rose-500 tracking-wider">LOSS PROBABILITY</span>
+                          <p className="text-3xl font-display font-black text-rose-500">{predictionResult?.lossProbability ?? 0}%</p>
+                        </div>
+                      </div>
+
+                      {/* Side-by-side Progress bar */}
+                      <div className="h-4 rounded-full overflow-hidden flex bg-gray-100 dark:bg-white/5 border border-gray-200/40 dark:border-white/5">
+                        <div className="bg-emerald-500 h-full transition-all duration-1000" style={{ width: `${predictionResult?.winProbability ?? 0}%` }}></div>
+                        <div className="bg-rose-500 h-full transition-all duration-1000" style={{ width: `${predictionResult?.lossProbability ?? 0}%` }}></div>
+                      </div>
+                      
+                      <p className="text-[10px] text-gray-400 text-center italic">Calculated via historical setups and emotion correlation models.</p>
+                    </div>
+                  </div>
+
+                  {/* Rating / EV Card */}
+                  <div className="bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">AI Setup Audit Rating</p>
+                      <div className="mt-2.5">
+                        <span className={clsx(
+                          "inline-block px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest shadow-sm",
+                          (predictionResult?.winProbability ?? 0) >= 65 
+                            ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-500/20"
+                            : (predictionResult?.winProbability ?? 0) >= 45
+                            ? "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200/50 dark:border-amber-500/20"
+                            : "bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200/50 dark:border-rose-500/20"
+                        )}>
+                          {predictionResult?.predictionRating ?? 'Neutral Setup'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-gray-150 dark:border-white/5 mt-4">
+                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Expected Value (Expectancy)</p>
+                      <p className={clsx(
+                        "text-xl font-display font-black tracking-tight mt-0.5",
+                        (predictionResult?.winProbability ?? 0) >= 50 ? "text-emerald-500" : "text-rose-500"
+                      )}>
+                        {predictionResult?.expectedValue ?? 'N/A'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dimension Analysis Breakdown */}
+                <div className="bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl p-6 shadow-sm space-y-4">
+                  <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles size={14} className="text-amber-500" />
+                    <span>3-Dimensional Pattern Breakdown</span>
+                  </h4>
+                  
+                  <div className="space-y-4 pt-1">
+                    {/* Setup Pattern Match */}
+                    <div className="flex gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center text-blue-500 shrink-0 mt-0.5">
+                        <Target size={16} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-bold text-gray-900 dark:text-white">Setup Strategy Performance</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">{predictionResult?.dimensionAnalysis?.setupMatching ?? ''}</p>
+                      </div>
+                    </div>
+
+                    {/* Session & Asset Factor */}
+                    <div className="flex gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-500/10 flex items-center justify-center text-purple-500 shrink-0 mt-0.5">
+                        <BarChart2 size={16} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-bold text-gray-900 dark:text-white">Session & Asset Affinities</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">{predictionResult?.dimensionAnalysis?.sessionAssetFactor ?? ''}</p>
+                      </div>
+                    </div>
+
+                    {/* Psychological Risk correlation */}
+                    <div className="flex gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center text-indigo-500 shrink-0 mt-0.5">
+                        <Brain size={16} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-bold text-gray-900 dark:text-white">Mindset & Emotional Correlation</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">{predictionResult?.dimensionAnalysis?.psychologicalFactor ?? ''}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Recommendations */}
+                <div className="bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-2xl p-6 shadow-sm space-y-3.5">
+                  <h4 className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <Info size={14} className="text-blue-500" />
+                    <span>AI Execution Advice</span>
+                  </h4>
+                  
+                  <div className="space-y-2.5">
+                    {(predictionResult?.recommendations ?? []).map((rec, i) => (
+                      <div key={i} className="flex items-start space-x-2.5 p-3 rounded-xl bg-gray-50/50 dark:bg-white/[0.01] border border-gray-200/50 dark:border-white/5 text-xs text-gray-600 dark:text-gray-300">
+                        <span className="text-blue-500 text-sm mt-0.5">✓</span>
+                        <p className="leading-relaxed">{rec}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Firestore Converter action box */}
+                <div className="bg-blue-500/5 border border-blue-500/10 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="text-center sm:text-left space-y-0.5">
+                    <h4 className="text-xs font-bold text-blue-900 dark:text-blue-300">Ready to execute or track this setup?</h4>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">Save this predicted setup directly into your journal to track actual vs predicted results.</p>
+                  </div>
+                  <button
+                    onClick={handleConvertSetupToTrade}
+                    className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all flex items-center space-x-2 cursor-pointer"
+                  >
+                    <Save size={14} />
+                    <span>SAVE SETUP TO FIRESTORE JOURNAL</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
           </div>
         </div>
-
-        {/* Selected Day Details */}
-        <div className="xl:col-span-1 bg-white dark:bg-[#151516] rounded-xl border border-gray-200 dark:border-white/5 shadow-sm p-5 flex flex-col overflow-hidden max-h-[1000px] xl:max-h-[calc(100vh-140px)]">
-           <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100 dark:border-white/5">
-              <div>
-                 <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center space-x-2">
-                   <span>{format(selectedDate, 'EEEE, d MMMM')}</span>
-                 </h2>
-                 <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 font-mono tracking-widest uppercase font-bold">
-                   {selectedDayTrades.length} Trades Completed
-                 </p>
-              </div>
-              <div className="text-right">
-                 <p className={clsx("text-2xl font-display font-bold drop-shadow-sm", selectedDayPnL > 0 ? "text-emerald-500" : selectedDayPnL < 0 ? "text-rose-500" : "text-gray-400")}>
-                   {selectedDayPnL >= 0 && selectedDayPnL !== 0 ? '+' : ''}${selectedDayPnL.toFixed(2)}
-                 </p>
-              </div>
-           </div>
-
-           <div className="flex-1 overflow-y-auto custom-scrollbar space-y-6 pr-1 pb-4">
-              {/* Daily Journal Note */}
-              <div className="space-y-3">
-                 <div className="flex justify-between items-center">
-                    <h3 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest flex items-center">
-                       <FileText size={14} className="mr-1.5" /> Daily Note
-                    </h3>
-                    <button 
-                      onClick={handleSaveNote}
-                      className="text-[10px] font-bold tracking-widest text-blue-500 hover:text-blue-600 bg-blue-50 dark:bg-blue-500/10 px-2.5 py-1.5 rounded-md transition-colors"
-                    >
-                       SAVE NOTE
-                    </button>
-                 </div>
-                 
-                 <TiptapEditor value={dailyNote} onChange={setDailyNote} />
-              </div>
-
-              {/* Day's Trades */}
-              <div className="space-y-3 pt-4 border-t border-gray-100 dark:border-white/5">
-                 <div className="flex items-center justify-between">
-                    <h3 className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
-                       Execution Log
-                    </h3>
-                    <span className="text-[10px] text-gray-400 italic">Click card to AI Journal</span>
-                 </div>
-
-                 {selectedDayTrades.length === 0 ? (
-                    <div className="bg-gray-50 dark:bg-white/[0.02] border border-dashed border-gray-200 dark:border-white/10 rounded-xl p-6 text-center text-gray-400">
-                       <p className="text-sm font-medium">No executions recorded on this day.</p>
-                    </div>
-                 ) : (
-                    <div className="space-y-3">
-                      {selectedDayTrades.map(trade => (
-                        <div 
-                          key={trade.id} 
-                          onClick={() => { haptic('light'); setActiveTrade(trade); }}
-                          className="bg-gray-50/50 hover:bg-white dark:bg-[#1A1A1B] border border-gray-200 dark:border-white/5 rounded-xl p-3 hover:border-blue-400/50 shadow-sm transition-colors group cursor-pointer"
-                        >
-                           <div className="flex justify-between items-center mb-2">
-                              <div className="flex items-center space-x-2">
-                                 <span className={clsx("flex items-center justify-center p-1 rounded-md", trade.direction === 'Long' ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-500" : "bg-rose-50 dark:bg-rose-500/10 text-rose-500")}>
-                                   {trade.direction === 'Long' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                                 </span>
-                                 <span className="font-bold text-gray-900 dark:text-white uppercase tracking-wider text-sm">{trade.symbol}</span>
-                              </div>
-                              <span className={clsx("font-mono font-bold text-sm", trade.netPnL >= 0 ? "text-emerald-500" : "text-rose-500")}>
-                                {trade.netPnL >= 0 ? '+' : ''}${trade.netPnL.toFixed(2)}
-                              </span>
-                           </div>
-                           
-                           {/* Display sentiment tags directly if analyzed */}
-                           {trade.sentimentTags && trade.sentimentTags.length > 0 && (
-                             <div className="flex flex-wrap gap-1 mb-2 mt-1">
-                               {trade.sentimentTags.slice(0, 3).map((tag, i) => (
-                                 <span key={i} className="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider bg-indigo-50/50 dark:bg-indigo-500/10 text-indigo-500 border border-indigo-100/50 dark:border-indigo-500/10">
-                                   {tag}
-                                 </span>
-                               ))}
-                               {trade.sentimentTags.length > 3 && (
-                                 <span className="text-[8px] text-gray-400 font-bold self-center">+{trade.sentimentTags.length - 3}</span>
-                               )}
-                             </div>
-                           )}
-
-                           <div className="flex justify-between items-center text-[11px] mt-3 pt-3 border-t border-gray-100 dark:border-white/5">
-                              <span className="text-gray-500 dark:text-gray-400 font-mono font-medium">
-                                 {format(new Date(trade.entryDate), 'HH:mm')} - {format(new Date(trade.exitDate), 'HH:mm')}
-                              </span>
-                              <div className="flex items-center space-x-2">
-                                 <select 
-                                   value={trade.marketSession || ''}
-                                   onChange={(e) => {
-                                     e.stopPropagation();
-                                     if (onUpdateTrade) {
-                                       onUpdateTrade({ ...trade, marketSession: e.target.value });
-                                     }
-                                   }}
-                                   onClick={(e) => e.stopPropagation()}
-                                   className="bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded px-1.5 py-0.5 text-[9px] text-gray-600 dark:text-gray-300 font-bold uppercase tracking-wider focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                                 >
-                                   <option value="">No Session</option>
-                                   <option value="Asian">Asian</option>
-                                   <option value="London">London</option>
-                                   <option value="NY Overlap">NY Overlap</option>
-                                   <option value="New York">New York</option>
-                                   <option value="Sydney">Sydney</option>
-                                 </select>
-                                 <span className="bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/5 px-2 py-0.5 rounded text-gray-600 dark:text-gray-300 font-bold max-w-[120px] truncate uppercase tracking-wider text-[9px]">
-                                    {trade.setup || 'No Setup'}
-                                 </span>
-                              </div>
-                           </div>
-                        </div>
-                      ))}
-                    </div>
-                 )}
-              </div>
-           </div>
-        </div>
-      </div>
+      )}
 
       {/* AI Automated Journaling & OCR Modal */}
       <AnimatePresence>

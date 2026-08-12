@@ -9,10 +9,61 @@ import NodeCache from "node-cache";
 import dotenv from "dotenv";
 import { WebSocketServer } from "ws";
 import { createServer } from "http";
+import * as admin from "firebase-admin";
+import fs from "fs";
 
 import { GoogleGenAI, Type } from "@google/genai";
 
 dotenv.config();
+
+// Load dynamic project configuration
+let projectId = "ai-studio-74f5b64e-bb2f-40df-9e6e-426075c20170"; // Default workspace ID
+try {
+  const configPath = path.join(process.cwd(), "firebase-applet-config.json");
+  if (fs.existsSync(configPath)) {
+    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    if (config.projectId) {
+      projectId = config.projectId;
+    }
+  }
+} catch (e) {
+  console.warn("Failed to dynamically load firebase-applet-config.json:", e);
+}
+
+// Initialize Firebase Admin SDK safely
+try {
+  admin.initializeApp({
+    projectId: projectId
+  });
+  console.log(`Firebase Admin initialized successfully with Project ID: ${projectId}`);
+} catch (e) {
+  console.warn("Firebase Admin SDK initialization warning/fallback:", e);
+}
+
+// Authentication/Verification Middleware for secure backend endpoints
+const authenticateRequest = async (req: any, res: any, next: any) => {
+  const authHeader = req.headers.authorization;
+  const isGuest = req.headers['x-guest-user'] === 'true';
+
+  if (isGuest) {
+    req.user = { uid: "guest_user_id", isGuest: true };
+    return next();
+  }
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Unauthorized access: Bearer token is missing" });
+  }
+
+  const token = authHeader.split("Bearer ")[1];
+  try {
+    const decodedToken = await admin.auth().verifyIdToken(token);
+    req.user = { uid: decodedToken.uid, email: decodedToken.email, isGuest: false };
+    next();
+  } catch (error: any) {
+    console.error("Firebase ID Token verification failed:", error);
+    return res.status(403).json({ error: "Forbidden access: Invalid or expired auth token" });
+  }
+};
 
 let aiClient: GoogleGenAI | null = null;
 function getGenAI() {
@@ -122,6 +173,9 @@ async function startServer() {
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
   });
+
+  // Secure all subsequent /api/ routes
+  app.use('/api/', authenticateRequest);
 
   app.post("/api/gemini/generate-pinescript", async (req, res) => {
     try {
@@ -493,6 +547,102 @@ Return the result as JSON matching the exact schema provided.`
     }
   });
 
+  app.post("/api/gemini/predict-outcome", async (req, res) => {
+    try {
+      const { newSetup, historicalTrades } = req.body;
+      if (!newSetup) {
+        return res.status(400).json({ success: false, error: "Missing required parameter 'newSetup'." });
+      }
+
+      const ai = getGenAI();
+
+      const tradesContext = (historicalTrades || []).map((t: any) => ({
+        symbol: t.symbol,
+        assetClass: t.assetClass,
+        direction: t.direction,
+        setup: t.setup,
+        marketSession: t.marketSession,
+        netPnL: t.netPnL,
+        sentimentTags: t.sentimentTags || [],
+        notes: t.notes || "",
+        entryPrice: t.entryPrice,
+        exitPrice: t.exitPrice,
+        outcome: t.netPnL > 0 ? "WIN" : t.netPnL < 0 ? "LOSS" : "BREAKEVEN"
+      }));
+
+      const prompt = `You are an elite quantitative trading bot and machine learning model specializing in Smarter Money Concepts (SMC) and behavioral trading analysis.
+Your task is to predict the win/loss probability and expected value of a NEW trade setup, by analyzing the user's historical performance patterns logged in Firestore.
+
+NEW SETUP TO PREDICT:
+- Asset Class: ${newSetup.assetClass || "N/A"}
+- Symbol: ${newSetup.symbol || "N/A"}
+- Direction: ${newSetup.direction || "N/A"}
+- Target Entry Price: ${newSetup.entryPrice || "N/A"}
+- Setup Strategy: ${newSetup.setup || "N/A"}
+- Market Session: ${newSetup.marketSession || "N/A"}
+- Expected Risk-to-Reward (R-Multiple): ${newSetup.rMultiple || "N/A"}
+- Current Mood/Sentiment: ${newSetup.mood || "N/A"}
+- Mental Notes: "${newSetup.notes || ""}"
+
+HISTORICAL TRADE RECORDS FROM FIRESTORE:
+${JSON.stringify(tradesContext, null, 2)}
+
+Instructions:
+1. Carefully analyze historical win/loss patterns for similar assets, setups, and sessions.
+2. Examine psychological correlation: did the user historically lose when trading under negative emotional states (like "FOMO", "Anxious", or "Tilted")? Does their current mental note suggest disciplined execution or emotional rushing?
+3. Calculate the Win/Loss probability (should sum to 100%). If history is empty, utilize baseline standard probabilities for the strategy/market session, while making sure to mention that you are supplementing with general quantitative baselines.
+4. Formulate the Expected Value (EV) in R-multiple or percentage based on their history (e.g. "+1.2R Expected Value" or "Negative expectancy due to historical FOMO bias").
+5. Return a rating badge (e.g. "HIGH PROBABILITY WIN", "A-GRADE SETUP", "MODERATE / VOLATILE", "HIGH PSYCHOLOGICAL RISK", "FOMO WARNING").
+6. Provide a targeted 3-dimensional analysis (setupMatching, sessionAssetFactor, psychologicalFactor) and 2-3 specific recommendations.
+
+Return the result as JSON matching the exact schema provided.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.6-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              winProbability: { type: Type.INTEGER, description: "Calculated probability of the trade winning (0-100) based on historical setup patterns." },
+              lossProbability: { type: Type.INTEGER, description: "Calculated probability of the trade losing (0-100)." },
+              expectedValue: { type: Type.STRING, description: "Estimated financial/R expectancy (e.g., '+1.5R Expected Value' or 'Negative Expectancy (-0.4R)')." },
+              predictionRating: { type: Type.STRING, description: "Setup rating badge, e.g. 'HIGH PROBABILITY WIN', 'A-GRADE SETUP', 'MODERATE / VOLATILE', 'HIGH PSYCHOLOGICAL RISK', 'FOMO WARNING'." },
+              dimensionAnalysis: {
+                type: Type.OBJECT,
+                properties: {
+                  setupMatching: { type: Type.STRING, description: "A detailed 1-2 sentence breakdown of how this specific setup has performed historically in your journal." },
+                  sessionAssetFactor: { type: Type.STRING, description: "A detailed 1-2 sentence analysis of this symbol's performance during this specific session." },
+                  psychologicalFactor: { type: Type.STRING, description: "Analysis of the trader's current emotional state vs past trades with similar emotions." }
+                },
+                required: ["setupMatching", "sessionAssetFactor", "psychologicalFactor"]
+              },
+              recommendations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "2-3 highly specific, actionable recommendations for this trade setup (e.g., 'Reduce position size by 50% due to FOMO signs', 'Wait for NY open liquidity sweep before entering')."
+              }
+            },
+            required: ["winProbability", "lossProbability", "expectedValue", "predictionRating", "dimensionAnalysis", "recommendations"]
+          }
+        }
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      res.json({
+        success: true,
+        data: parsed
+      });
+    } catch (error: any) {
+      console.error("Predict outcome error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to predict trade setup outcome."
+      });
+    }
+  });
+
   app.post("/api/validate-keys", async (req, res) => {
     try {
       const { platform, server, login, password } = req.body;
@@ -540,7 +690,8 @@ Return the result as JSON matching the exact schema provided.`
   });
 
   app.get("/api/news", async (req, res) => {
-    const q = (req.query.q as string) || "markets";
+    const rawQ = (req.query.q as string) || "markets";
+    const q = rawQ.replace(/[^a-zA-Z0-9\s\-]/g, '').trim();
     const cacheKey = `news_${q}`;
 
     const fallbackNews = [
@@ -695,13 +846,16 @@ Return the result as JSON matching the exact schema provided.`
   app.get("/api/quote", async (req, res) => {
     try {
       const { symbol, provider } = req.query;
-      if (!symbol) return res.status(400).json({ error: "Missing symbol" });
+      if (!symbol || typeof symbol !== 'string') return res.status(400).json({ error: "Missing or invalid symbol" });
       
-      const cacheKey = `quote_${symbol}_${provider || 'default'}`;
+      const cleanSymbol = symbol.replace(/[^a-zA-Z0-9/\-=.^]/g, '').trim();
+      if (!cleanSymbol) return res.status(400).json({ error: "Invalid symbol characters" });
+      
+      const cacheKey = `quote_${cleanSymbol}_${provider || 'default'}`;
       const cached = cache.get(cacheKey);
       if (cached) return res.json(cached);
 
-      const sSymbol = (symbol as string).toUpperCase();
+      const sSymbol = cleanSymbol.toUpperCase();
       let reqProvider = (provider as string) || 'yahoo';
 
       if ((!provider || provider === 'binance') && (sSymbol === 'BTCUSD' || sSymbol === 'ETHUSD')) {
@@ -786,15 +940,18 @@ Return the result as JSON matching the exact schema provided.`
   app.get("/api/historical", async (req, res) => {
     try {
       const { symbol, start, end, interval, provider } = req.query;
-      if (!symbol || !start || !end) {
+      if (!symbol || typeof symbol !== 'string' || !start || !end) {
         return res.status(400).json({ error: "Missing required parameters" });
       }
 
-      const cacheKey = `hist_${symbol}_${start}_${end}_${interval}_${provider || 'default'}`;
+      const cleanSymbol = symbol.replace(/[^a-zA-Z0-9/\-=.^]/g, '').trim();
+      if (!cleanSymbol) return res.status(400).json({ error: "Invalid symbol characters" });
+
+      const cacheKey = `hist_${cleanSymbol}_${start}_${end}_${interval}_${provider || 'default'}`;
       const cached = cache.get(cacheKey);
       if (cached) return res.json(cached);
 
-      const sSymbol = (symbol as string).toUpperCase();
+      const sSymbol = cleanSymbol.toUpperCase();
       let reqProvider = (provider as string) || 'yahoo';
 
       // Use Binance automatically for crypto if no provider explicitly requested or if it's the free option

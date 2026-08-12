@@ -12,6 +12,58 @@ interface SidebarProps {
   isOpen: boolean;
 }
 
+export const MENU_SECTIONS = [
+  {
+    id: 'dashboard',
+    label: 'Performance',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'connections', label: 'Connections & Sync', icon: Layers },
+      { id: 'strategy-analytics', label: 'Strategy Analytics', icon: Award },
+      { id: 'activity-log', label: 'Activity History', icon: Activity },
+    ]
+  },
+  {
+    id: 'journal',
+    label: 'Journal & Tracking',
+    items: [
+      { id: 'trade-review', label: 'Trade Journal', icon: BookOpen },
+      { id: 'calendar', label: 'Daily Calendar', icon: Calendar },
+      { id: 'prop-firm', label: 'Prop Firm Tracker', icon: Target },
+      { id: 'tasks', label: 'Tasks Manager', icon: ListTodo },
+    ]
+  },
+  {
+    id: 'tools',
+    label: 'Markets & Tools',
+    items: [
+      { id: 'whale-algo', label: 'Whale Bot Builder', icon: Bot },
+      { id: 'orderflow', label: 'Orderflow DOM', icon: Flame },
+      { id: 'sessions', label: 'Market Sessions', icon: Globe },
+      { id: 'markets', label: 'Live Markets', icon: LineChart },
+      { id: 'market-news', label: 'Market News', icon: Newspaper },
+      { id: 'calculator', label: 'Calculators', icon: CalcIcon },
+      { id: 'simulator', label: 'What-If Simulator', icon: Repeat },
+      { id: 'replay', label: 'Replay Backtest', icon: PlaySquare },
+    ]
+  },
+  {
+    id: 'ai',
+    label: 'AI Features',
+    items: [
+      { id: 'ai-coach', label: 'AI Coach', icon: Bot },
+      { id: 'ai-analyst', label: 'AI Chart Analyst', icon: Sparkles },
+    ]
+  },
+  {
+    id: 'membership',
+    label: 'VIP Membership',
+    items: [
+      { id: 'premium', label: 'Premium VIP Hub', icon: Sparkles },
+    ]
+  }
+] as const;
+
 export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
   const haptic = useHaptic();
   
@@ -26,58 +78,6 @@ export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
     );
   };
 
-  const menuSections = [
-    {
-      id: 'dashboard',
-      label: 'Performance',
-      items: [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'connections', label: 'Connections & Sync', icon: Layers },
-        { id: 'strategy-analytics', label: 'Strategy Analytics', icon: Award },
-        { id: 'activity-log', label: 'Activity History', icon: Activity },
-      ]
-    },
-    {
-      id: 'journal',
-      label: 'Journal & Tracking',
-      items: [
-        { id: 'trade-review', label: 'Trade Journal', icon: BookOpen },
-        { id: 'calendar', label: 'Daily Calendar', icon: Calendar },
-        { id: 'prop-firm', label: 'Prop Firm Tracker', icon: Target },
-        { id: 'tasks', label: 'Tasks Manager', icon: ListTodo },
-      ]
-    },
-    {
-      id: 'tools',
-      label: 'Markets & Tools',
-      items: [
-        { id: 'whale-algo', label: 'Whale Bot Builder', icon: Bot },
-        { id: 'orderflow', label: 'Orderflow DOM', icon: Flame },
-        { id: 'sessions', label: 'Market Sessions', icon: Globe },
-        { id: 'markets', label: 'Live Markets', icon: LineChart },
-        { id: 'market-news', label: 'Market News', icon: Newspaper },
-        { id: 'calculator', label: 'Calculators', icon: CalcIcon },
-        { id: 'simulator', label: 'What-If Simulator', icon: Repeat },
-        { id: 'replay', label: 'Replay Backtest', icon: PlaySquare },
-      ]
-    },
-    {
-      id: 'ai',
-      label: 'AI Features',
-      items: [
-        { id: 'ai-coach', label: 'AI Coach', icon: Bot },
-        { id: 'ai-analyst', label: 'AI Chart Analyst', icon: Sparkles },
-      ]
-    },
-    {
-      id: 'membership',
-      label: 'VIP Membership',
-      items: [
-        { id: 'premium', label: 'Premium VIP Hub', icon: Sparkles },
-      ]
-    }
-  ] as const;
-
   const handleNavClick = (id: View) => {
     haptic('light');
     onSetView(id);
@@ -90,7 +90,7 @@ export function Sidebar({ currentView, onSetView, isOpen }: SidebarProps) {
       <div className="h-16 flex-shrink-0" /> {/* Spacer for TopBar */}
       
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
-        {menuSections.map((section) => (
+        {MENU_SECTIONS.map((section) => (
           <div key={section.id} className="mb-4">
             <div 
               className="flex items-center justify-between px-3 mb-1 cursor-pointer group"

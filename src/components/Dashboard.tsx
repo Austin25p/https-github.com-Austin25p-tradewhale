@@ -221,20 +221,22 @@ export function Dashboard({ trades, onImport, onSetView }: DashboardProps) {
           </div>
 
           {/* Filters & Date */}
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
              <button 
                onClick={() => onSetView?.('calendar')}
-               className="flex items-center px-4 py-2 bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-lg text-sm text-gray-700 dark:text-gray-300 font-medium shadow-sm hover:border-gray-300 dark:hover:border-white/10 transition-colors"
+               className="flex-1 sm:flex-initial flex items-center justify-between sm:justify-start px-3 sm:px-4 py-2 bg-white dark:bg-[#151516] border border-gray-200 dark:border-white/5 rounded-lg text-xs sm:text-sm text-gray-700 dark:text-gray-300 font-medium shadow-sm hover:border-gray-300 dark:hover:border-white/10 transition-colors"
              >
-                <CalendarIcon size={16} className="mr-2 text-blue-500" />
-                Apr 20, 2026 - Today
-                <ChevronDown size={14} className="ml-2 text-gray-400" />
+                <span className="flex items-center truncate">
+                  <CalendarIcon size={16} className="mr-2 text-blue-500 shrink-0" />
+                  <span className="truncate">Apr 20, 2026 - Today</span>
+                </span>
+                <ChevronDown size={14} className="ml-2 text-gray-400 shrink-0" />
              </button>
              <button 
                onClick={() => setShowFilters(!showFilters)}
-               className={`flex items-center px-4 py-2 text-sm font-semibold rounded-lg transition-colors ${showFilters ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : 'text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10'}`}
+               className={`flex items-center justify-center px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors ${showFilters ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : 'text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10'}`}
              >
-                <Filter size={16} className="mr-1.5" />
+                <Filter size={16} className="mr-1.5 shrink-0" />
                 Filter
              </button>
              <CsvImportButton onImport={onImport} />

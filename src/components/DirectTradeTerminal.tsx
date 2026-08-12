@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, TrendingUp, DollarSign, Activity, AlertCircle } from 'lucide-react';
+import { secureFetch } from '../lib/firebase';
 
 interface DirectTradeTerminalProps {
   isOpen: boolean;
@@ -24,7 +25,7 @@ export function DirectTradeTerminal({ isOpen, onClose, platform = 'broker', equi
     setSuccessMessage(null);
 
     try {
-      const res = await fetch('/api/trade/execute', {
+      const res = await secureFetch('/api/trade/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ symbol, side, qty, sl, tp, platform })

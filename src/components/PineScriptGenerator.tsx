@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Bot, Code, Copy, Check, RefreshCcw, Sparkles, Terminal, BookOpen, AlertCircle, Download, FileCode } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { secureFetch } from '../lib/firebase';
 
 interface PineScriptGeneratorProps {
   activeAsset: string;
@@ -34,7 +35,7 @@ export function PineScriptGenerator({ activeAsset }: PineScriptGeneratorProps) {
 
       const rulesPayload = `${customRules}\n\n[Advanced Custom Features: ${optionsStr || 'None'}]`;
 
-      const response = await fetch('/api/gemini/generate-pinescript', {
+      const response = await secureFetch('/api/gemini/generate-pinescript', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -114,11 +115,29 @@ export function PineScriptGenerator({ activeAsset }: PineScriptGeneratorProps) {
                 onChange={(e) => setIndicatorType(e.target.value)}
                 className="w-full p-3 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-white/10 text-sm font-bold focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-gray-900 dark:text-white"
               >
-                <option value="Smart Money Concepts (SMC) Core Indicator">Smart Money Concepts (SMC) Core</option>
-                <option value="Institutional Order Block & FVG Sweeper">Institutional Order Blocks & FVG</option>
-                <option value="Fair Value Gap (FVG) Mitigation Monitor">FVG Mitigation Monitor</option>
-                <option value="Market Structure Break (BOS/CHoCH) Strategy">BOS / CHoCH Strategy</option>
-                <option value="Premium Overbought/Oversold Wyckoff Reversals">Wyckoff Market Cycles</option>
+                <optgroup label="Smart Money & Institutional Flow" className="bg-white dark:bg-[#121620] text-gray-900 dark:text-gray-300">
+                  <option value="Smart Money Concepts (SMC) Core Indicator">Smart Money Concepts (SMC) Core</option>
+                  <option value="Institutional Order Block & FVG Sweeper">Institutional Order Blocks & FVG</option>
+                  <option value="Market Structure Break (BOS/CHoCH) Strategy">BOS / CHoCH Strategy</option>
+                </optgroup>
+                <optgroup label="Price Action & Candlestick Analysis" className="bg-white dark:bg-[#121620] text-gray-900 dark:text-gray-300">
+                  <option value="Horizontal Support/Resistance Confluence Zone">Horizontal Support & Resistance Zones</option>
+                  <option value="Dynamic Trendline Breakout & Retest">Dynamic Trendline Breakout & Retest</option>
+                  <option value="Price Action Candlestick Rejections (Pinbar/Engulfing)">Price Action Candlestick Rejections</option>
+                </optgroup>
+                <optgroup label="Classic Indicators & Oscillators" className="bg-white dark:bg-[#121620] text-gray-900 dark:text-gray-300">
+                  <option value="Dual Moving Average Crossover (EMA/SMA) Confluence">Dual Moving Average Crossover</option>
+                  <option value="Relative Strength Index (RSI) & MACD Reversal">Relative Strength Index & MACD Momentum</option>
+                  <option value="Bollinger Bands Mean Reversion Volatility Rider">Bollinger Bands Mean Reversion</option>
+                </optgroup>
+                <optgroup label="Volume & Market Profile" className="bg-white dark:bg-[#121620] text-gray-900 dark:text-gray-300">
+                  <option value="Volume Profile Point of Control (POC) Rebound">Volume Profile Point of Control (POC)</option>
+                  <option value="Cumulative Volume Delta (CVD) Divergence">Cumulative Volume Delta Divergence</option>
+                </optgroup>
+                <optgroup label="Advanced Market Cycle Theories" className="bg-white dark:bg-[#121620] text-gray-900 dark:text-gray-300">
+                  <option value="Premium Overbought/Oversold Wyckoff Reversals">Wyckoff Market Cycles</option>
+                  <option value="Fibonacci Retracement & Harmonic Patterns">Fibonacci & Harmonic Patterns</option>
+                </optgroup>
               </select>
             </div>
 

@@ -73,6 +73,26 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["userId", "activeAsset", "activeTimeframe"]
+    },
+    "StrategyProfile": {
+      "title": "StrategyProfile",
+      "description": "User's interactive custom trading profile settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileName": { "type": "string" },
+        "conceptType": { "type": "string", "enum": ["price_action", "indicators", "volume", "smc", "all"] },
+        "entryConditions": { "type": "array", "items": { "type": "string" } },
+        "exitConditions": { "type": "array", "items": { "type": "string" } },
+        "riskRewardRatio": { "type": "number" },
+        "riskPerTradePercent": { "type": "number" },
+        "maxDailyDrawdown": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "profileName", "conceptType", "entryConditions", "exitConditions", "riskRewardRatio", "riskPerTradePercent", "maxDailyDrawdown", "isActive"]
     }
   },
   "firestore": {
@@ -91,6 +111,10 @@
     "/users/{userId}/smc_settings/{settingId}": {
       "schema": { "$ref": "#/entities/SmcSettings" },
       "description": "User's SMC settings."
+    },
+    "/users/{userId}/strategy_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/StrategyProfile" },
+      "description": "User's strategy profiles."
     }
   }
 }

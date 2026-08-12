@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useHaptic } from '../lib/haptic';
 import { PatternChart } from './PatternChart';
 import { FairValueGap, LiquiditySweep } from '../lib/patterns';
+import { secureFetch } from '../lib/firebase';
 
 interface Candle {
   time: number;
@@ -107,7 +108,7 @@ export function AIAnalyst() {
     const startDate = new Date(now.getTime() - startOffset).toISOString().split('T')[0];
     const endDate = now.toISOString().split('T')[0];
 
-    const histRes = await fetch(`/api/historical?symbol=${symbol}&start=${startDate}&end=${endDate}&interval=${tf}`);
+    const histRes = await secureFetch(`/api/historical?symbol=${symbol}&start=${startDate}&end=${endDate}&interval=${tf}`);
     if (!histRes.ok) {
       throw new Error(`Failed to fetch market data for ${symbol}. Please verify dev server is running.`);
     }
@@ -118,7 +119,7 @@ export function AIAnalyst() {
 
     const recentBars = bars.slice(-24);
 
-    const analyzeRes = await fetch('/api/gemini/analyze-chart', {
+    const analyzeRes = await secureFetch('/api/gemini/analyze-chart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -242,7 +243,7 @@ User Question: "${promptToSend}"
 Provide a highly professional, expert, brief and concise response answering their question based on market technical analysis principles. Refuse to provide certified financial advice but explain technical scenarios clearly.
 `;
 
-      const response = await fetch('/api/gemini/generate-pinescript', { // reuse text generator endpoint
+      const response = await secureFetch('/api/gemini/generate-pinescript', { // reuse text generator endpoint
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Newspaper, TrendingUp, ExternalLink, RefreshCw, Calendar, Clock, Globe, CalendarDays } from 'lucide-react';
 import { EconomicCalendar } from 'react-ts-tradingview-widgets';
 import { clsx } from 'clsx';
+import { secureFetch } from '../lib/firebase';
 
 interface NewsArticle {
   id: string;
@@ -40,7 +41,7 @@ export function MarketNews() {
     setError(null);
     try {
       const q = filter === 'All' ? 'markets' : filter;
-      const res = await fetch('/api/news?q=' + encodeURIComponent(q));
+      const res = await secureFetch('/api/news?q=' + encodeURIComponent(q));
       if (!res.ok) throw new Error('Failed to fetch news data');
       const data = await res.json();
       if (data && Array.isArray(data.Data)) {

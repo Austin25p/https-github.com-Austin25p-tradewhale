@@ -18,6 +18,11 @@ export function CsvImportButton({ onImport }: CsvImportButtonProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.size > 50 * 1024 * 1024) {
+      alert("File exceeds the 50MB per-account storage limit.");
+      return;
+    }
+
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,

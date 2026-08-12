@@ -1,5 +1,6 @@
 import { Trade } from './types';
 import { calculateMetrics } from './metrics';
+import { secureFetch } from './firebase';
 
 export async function generateWeeklySummary(trades: Trade[]): Promise<string> {
   const metrics = calculateMetrics(trades);
@@ -14,7 +15,7 @@ export async function generateWeeklySummary(trades: Trade[]): Promise<string> {
   const topError = Object.entries(errorCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'None identified';
 
   try {
-    const response = await fetch('/api/gemini/generate-summary', {
+    const response = await secureFetch('/api/gemini/generate-summary', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -3,6 +3,7 @@ import { createChart, IChartApi, ISeriesApi, CandlestickData, Time, CandlestickS
 import { History, Play, Pause, SkipForward, TrendingUp, TrendingDown, RefreshCw, XCircle, Settings, MousePointer2, MoveDiagonal, AlignJustify, Trash2, Target, Crosshair, CheckCircle2, AlertTriangle, Info, Square, Activity, Maximize2, Minimize2, Network, Download } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'motion/react';
+import { secureFetch } from '../lib/firebase';
 
 // Generates simulated historical data using Geometric Brownian Motion with momentum and jumps
 function generateHistoricalData(count: number, startPrice: number, startDate: Date, timeframeMinutes: number): CandlestickData[] {
@@ -502,7 +503,7 @@ function LiveTicker({ asset }: { asset: typeof ASSETS[0] }) {
     } else {
       const fetchQuote = async () => {
          try {
-           const res = await fetch(`/api/quote?symbol=${asset.symbol}`);
+           const res = await secureFetch(`/api/quote?symbol=${asset.symbol}`);
            if (res.ok) {
              const data = await res.json();
              if (data.price) setLivePrice(data.price);
@@ -823,7 +824,7 @@ export function BacktestReplay() {
            // Attempt to fetch real historical data
            const tfParam = timeframe === '1D' ? '1d' : timeframe === '1h' ? '60m' : timeframe;
            
-           const res = await fetch(`/api/historical?symbol=${selectedAsset.symbol}&start=${start.toISOString()}&end=${end.toISOString()}&interval=${tfParam}`);
+           const res = await secureFetch(`/api/historical?symbol=${selectedAsset.symbol}&start=${start.toISOString()}&end=${end.toISOString()}&interval=${tfParam}`);
            if (!res.ok) {
              const errorData = await res.json().catch(() => ({}));
              throw new Error(errorData.error || "Failed to fetch real data");

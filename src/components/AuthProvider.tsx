@@ -10,7 +10,7 @@ export interface GuestUser {
 }
 
 interface AuthContextType {
-  user: User | GuestUser | null;
+  user: User | GuestUser | any | null;
   loading: boolean;
   isPremium: boolean;
   premiumPlan: string | null;
@@ -34,13 +34,13 @@ const AuthContext = createContext<AuthContextType>({
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | GuestUser | null>(null);
+  const [user, setUser] = useState<User | GuestUser | any | null>(null);
   const [loading, setLoading] = useState(true);
   const [isPremium, setIsPremium] = useState(false);
   const [premiumPlan, setPremiumPlan] = useState<string | null>(null);
   const [premiumActivatedAt, setPremiumActivatedAt] = useState<string | null>(null);
 
-  const fetchPremiumStatus = async (currentUser: User | GuestUser | null) => {
+  const fetchPremiumStatus = async (currentUser: any) => {
     if (!currentUser) {
       setIsPremium(false);
       setPremiumPlan(null);
@@ -48,14 +48,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    const isGuest = (currentUser as any).isGuest || currentUser.uid === 'guest_user_id';
+    const isGuest = currentUser.isGuest || currentUser.uid === 'guest_user_id';
+    
+    let rawPremium = false;
+    let rawPlan: string | null = null;
+    let rawActivatedAt: string | null = null;
+
     if (isGuest) {
-      const guestPremium = localStorage.getItem('tradewhale_premium_active') === 'true';
-      const guestPlan = localStorage.getItem('tradewhale_premium_plan');
-      const guestActivated = localStorage.getItem('tradewhale_premium_activated');
-      setIsPremium(guestPremium);
-      setPremiumPlan(guestPlan);
-      setPremiumActivatedAt(guestActivated);
+      rawPremium = localStorage.getItem('tradewhale_premium_active') === 'true';
+      rawPlan = localStorage.getItem('tradewhale_premium_plan');
+      rawActivatedAt = localStorage.getItem('tradewhale_premium_activated');
     } else {
       try {
         const { doc, getDoc } = await import('firebase/firestore');
@@ -64,21 +66,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const snap = await getDoc(docRef);
         if (snap.exists()) {
           const data = snap.data();
-          setIsPremium(!!data.isPremium);
-          setPremiumPlan(data.premiumPlan || null);
-          setPremiumActivatedAt(data.premiumActivatedAt || null);
-        } else {
-          setIsPremium(false);
-          setPremiumPlan(null);
-          setPremiumActivatedAt(null);
+          rawPremium = !!data.isPremium;
+          rawPlan = data.premiumPlan || null;
+          rawActivatedAt = data.premiumActivatedAt || null;
         }
       } catch (e) {
         console.error("Error loading premium status in AuthProvider:", e);
+      }
+    }
+
+    // Check expiration
+    if (rawPremium && rawPlan && rawPlan !== 'lifetime' && rawActivatedAt) {
+      const activatedDate = new Date(rawActivatedAt);
+      const durationDays = rawPlan === '3month' ? 90 : 365;
+      const expiryDate = new Date(activatedDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+      if (new Date() > expiryDate) {
+        // Automatically downgrade expired subscriptions
         setIsPremium(false);
         setPremiumPlan(null);
         setPremiumActivatedAt(null);
+        return;
       }
     }
+
+    setIsPremium(rawPremium);
+    setPremiumPlan(rawPlan);
+    setPremiumActivatedAt(rawActivatedAt);
   };
 
   const refreshPremiumStatus = async () => {
@@ -112,6 +125,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let unsubscribeFirebase: (() => void) | null = null;
 
     const checkAuthStatus = async () => {
+      setLoading(true);
+
+      // Clean old listeners
+      if (unsubscribeFirebase) {
+        unsubscribeFirebase();
+        unsubscribeFirebase = null;
+      }
+
+      // FIREBASE OR GUEST AUTH MODE
       const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
       const cachedUserStr = localStorage.getItem('tradewhale_cached_user');
 
@@ -125,10 +147,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await fetchPremiumStatus(guestUser);
         setUser(guestUser as any);
         setLoading(false);
-        if (unsubscribeFirebase) {
-          unsubscribeFirebase();
-          unsubscribeFirebase = null;
-        }
       } else if (!navigator.onLine && cachedUserStr) {
         try {
           const cached = JSON.parse(cachedUserStr);
@@ -142,31 +160,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await fetchPremiumStatus(cachedUser as any);
           setUser(cachedUser as any);
           setLoading(false);
-          if (unsubscribeFirebase) {
-            unsubscribeFirebase();
-            unsubscribeFirebase = null;
-          }
         } catch (e) {
           console.error("Error loading cached offline user:", e);
+          setLoading(false);
         }
       } else {
-        if (!unsubscribeFirebase) {
-          unsubscribeFirebase = onAuthStateChanged(auth, async (currentUser) => {
-            const stillGuest = localStorage.getItem('tradewhale_guest') === 'true';
-            if (!stillGuest) {
-              if (currentUser) {
-                localStorage.setItem('tradewhale_cached_user', JSON.stringify({
-                  uid: currentUser.uid,
-                  email: currentUser.email || '',
-                  displayName: currentUser.displayName || 'Trader',
-                }));
-              }
-              await fetchPremiumStatus(currentUser);
-              setUser(currentUser);
-              setLoading(false);
+        unsubscribeFirebase = onAuthStateChanged(auth, async (currentUser) => {
+          const stillGuest = localStorage.getItem('tradewhale_guest') === 'true';
+          if (!stillGuest) {
+            if (currentUser) {
+              localStorage.setItem('tradewhale_cached_user', JSON.stringify({
+                uid: currentUser.uid,
+                email: currentUser.email || '',
+                displayName: currentUser.displayName || 'Trader',
+              }));
             }
-          });
-        }
+            await fetchPremiumStatus(currentUser);
+            setUser(currentUser);
+            setLoading(false);
+          }
+        });
       }
     };
 
@@ -205,3 +218,4 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     </AuthContext.Provider>
   );
 };
+

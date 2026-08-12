@@ -6,10 +6,11 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useHaptic } from '../lib/haptic';
+import { secureFetch } from '../lib/firebase';
 
 interface GeneratorConfig {
   platform: 'mql4' | 'mql5' | 'ctrader' | 'pinescript' | 'python';
-  strategyPreset: 'ma_cross' | 'rsi_reversion' | 'atr_breakout' | 'smc_sniper' | 'custom';
+  strategyPreset: 'ma_cross' | 'rsi_reversion' | 'atr_breakout' | 'smc_sniper' | 'price_action' | 'volume_profile' | 'chart_patterns' | 'custom';
   stopLossPips: number;
   takeProfitPips: number;
   trailingStopEnabled: boolean;
@@ -24,28 +25,34 @@ interface GeneratorConfig {
 
 const PRESET_STRATEGIES = [
   {
+    id: 'price_action_confluence',
+    title: 'Price Action & Key S/R Confluence',
+    desc: 'Trades key support/resistance zones, daily swing high/low breaks, and engulfing candlestick rejection patterns.',
+    prompt: 'Wait for the price to retest a major Daily or 4-Hour horizontal support or resistance level. Look for a bullish/bearish engulfing or pinbar candlestick pattern on the 15-minute timeframe to confirm rejection. Enter on the candle close with stop loss placed 2 pips beyond the rejection wick, targeting the next major key liquidity level.'
+  },
+  {
+    id: 'indicator_momentum',
+    title: 'Dual EMA Cross & RSI Divergence',
+    desc: 'Traditional indicator momentum. Uses Exponential Moving Average (EMA) crossover filtered by RSI extremes and MACD divergence.',
+    prompt: 'When the 9-period EMA crosses over the 21-period EMA on the 1H timeframe, check the 14-period RSI. If RSI is not overbought (>70) and there is bullish momentum on the MACD histogram, enter a long position. Exit when a counter-cross occurs or RSI reaches the opposite extreme zone.'
+  },
+  {
     id: 'orderflow_rebound',
     title: 'Orderflow Reversals & CVD Divergence',
     desc: 'Trades sudden exhaustion of buying/selling pressure on the orderbook combined with Cumulative Volume Delta (CVD) divergence.',
     prompt: 'Wait for a strong sweep of 1-hour session swing high/low liquidity, look for a sudden CVD divergence (price making higher high but CVD making lower high), and enter a counter-trend market position with a trailing stop. Ensure lot sizing uses dynamic risk calculations based on stop loss.'
   },
   {
-    id: 'grid_martingale',
-    title: 'Grid Basket & Recovery System',
-    desc: 'Places limit orders in grid intervals, scaling lot sizes using martingale multipliers with automatic basket take-profit.',
-    prompt: 'Set up an grid-based expert advisor. Place buy limits every 12 pips below the current market price (up to 6 levels). Double the lot size of subsequent levels (1.5x multiplier). Automatically close all trades in the basket when the net basket profit reaches $40.'
-  },
-  {
-    id: 'news_straddle',
-    title: 'News Straddle Momentum Scalper',
-    desc: 'Straddles high-impact news releases with dual pending stop orders, utilizing tight trailing stops.',
-    prompt: 'At exactly 13:30 UTC (US CPI / NFP news release), place buy stop and sell stop orders 15 pips above and below the current market price. Delete the opposite order as soon as one triggers. Use a tight 5 pip trailing stop and move stop-loss to entry immediately when the trade reaches 5 pips of profit.'
-  },
-  {
     id: 'smc_fvg_sniper',
     title: 'SMC FVG & Order Block Snatcher',
     desc: 'Scans for Fair Value Gaps (FVG) and premium unmitigated order blocks, entering on retracements.',
     prompt: 'Scan for 15-minute Fair Value Gaps. When price retraces to completely fill the gap (consequent encroachment) and touches a high-volume unmitigated order block, trigger a limit entry in the direction of the daily trend. Use the swing high/low of the breakout leg as the stop-loss level.'
+  },
+  {
+    id: 'chart_patterns',
+    title: 'Double Top/Bottom & Flags Breakout',
+    desc: 'Detects classic geometric chart patterns like double tops/bottoms and bullish flag patterns for breakout entries.',
+    prompt: 'Identify bullish/bearish flag consolidation structures on the 15-minute chart. Wait for an hourly close outside the flag channel boundaries accompanied by above-average volume. Enter a breakout trade in the direction of the breakout with a tight stop-loss below the flag mid-channel line.'
   }
 ];
 
@@ -67,7 +74,7 @@ export function BotBuilder() {
     haptic('medium');
     setEnhancingPrompt(true);
     try {
-      const res = await fetch('/api/gemini/enhance-prompt', {
+      const res = await secureFetch('/api/gemini/enhance-prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ description: config.customInstructions })
@@ -108,6 +115,9 @@ export function BotBuilder() {
       case 'rsi_reversion': return 'RSI Extremes Mean Reversion';
       case 'atr_breakout': return 'ATR Session Breakout';
       case 'smc_sniper': return 'SMC Premium Order Block Sniper';
+      case 'price_action': return 'Price Action Confluence';
+      case 'volume_profile': return 'Volume Profile POC';
+      case 'chart_patterns': return 'Chart Patterns Breakout';
       default: return 'Custom Strategy';
     }
   };
@@ -288,7 +298,7 @@ void OnTick() {
     runCompileConsole(config.customInstructions);
 
     try {
-      const res = await fetch('/api/gemini/generate-bot', {
+      const res = await secureFetch('/api/gemini/generate-bot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
