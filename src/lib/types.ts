@@ -1,3 +1,11 @@
+export interface TradeInsight {
+  successCorrelationScore: number;
+  strengths: string[];
+  weaknesses: string[];
+  cognitiveBiases: string[];
+  improvementSuggestions: string[];
+}
+
 export interface Trade {
   id: string;
   assetClass: 'Stocks' | 'Crypto' | 'Forex';
@@ -23,6 +31,7 @@ export interface Trade {
   marketSession?: string;
   sentimentTags?: string[];
   analysis?: string;
+  aiInsight?: TradeInsight;
 }
 
 export interface DailySentiment {
@@ -74,5 +83,19 @@ export interface PriceAlert {
   createdAt: string;
   updatedAt?: string;
   notes?: string;
+}
+
+export interface UserGamification {
+  id: string;
+  userId: string;
+  xp: number;
+  level: number;
+  whaleTokens: number;
+  currentStreak: number;
+  longestStreak: number;
+  lastClaimedDate?: string; // YYYY-MM-DD
+  unlockedAchievements: string[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 

@@ -96,6 +96,18 @@ service cloud.firestore {
              ( !('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 100) );
     }
 
+    function isValidUserGamification(data) {
+      return data.keys().hasAll(['userId', 'xp', 'level', 'whaleTokens', 'currentStreak', 'longestStreak', 'createdAt', 'updatedAt']) &&
+             data.userId == request.auth.uid &&
+             data.xp is number &&
+             data.level is number &&
+             data.whaleTokens is number &&
+             data.currentStreak is number &&
+             data.longestStreak is number &&
+             ( !('lastClaimedDate' in data) || (data.lastClaimedDate is string && data.lastClaimedDate.size() <= 100) ) &&
+             ( !('unlockedAchievements' in data) || (data.unlockedAchievements is list && data.unlockedAchievements.size() <= 100) );
+    }
+
     function isValidUserSettings(data) {
       return ( !('onboardingCompleted' in data) || data.onboardingCompleted is bool ) &&
              ( !('tradingTypes' in data) || data.tradingTypes is list ) &&
@@ -272,6 +284,33 @@ service cloud.firestore {
                           ]);
                           
         allow delete: if isSignedIn() && userId == request.auth.uid && isValidId(alertId) && resource.data.userId == request.auth.uid;
+      }
+
+      match /gamification/{gamificationId} {
+        allow get: if isSignedIn() && userId == request.auth.uid && isValidId(gamificationId);
+        allow list: if isSignedIn() && userId == request.auth.uid;
+        
+        allow create: if isSignedIn() && 
+                          userId == request.auth.uid && 
+                          isValidId(gamificationId) && 
+                          isValidUserGamification(incoming()) && 
+                          incoming().createdAt == request.time &&
+                          incoming().updatedAt == request.time;
+        
+        allow update: if isSignedIn() && 
+                          userId == request.auth.uid && 
+                          isValidId(gamificationId) && 
+                          resource.data.userId == request.auth.uid &&
+                          isValidUserGamification(incoming()) && 
+                          incoming().userId == existing().userId &&
+                          ( !('createdAt' in existing()) || incoming().createdAt == existing().createdAt ) &&
+                          incoming().updatedAt == request.time &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'xp', 'level', 'whaleTokens', 'currentStreak', 'longestStreak', 
+                            'lastClaimedDate', 'unlockedAchievements', 'updatedAt', 'createdAt'
+                          ]);
+                          
+        allow delete: if isSignedIn() && userId == request.auth.uid && isValidId(gamificationId) && resource.data.userId == request.auth.uid;
       }
     }
   }

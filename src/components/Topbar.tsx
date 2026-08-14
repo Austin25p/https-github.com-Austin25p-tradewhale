@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, X, Sun, Moon, Bell, Maximize, User, LogOut, Settings, Hexagon, CalendarCheck, CheckCircle2 } from 'lucide-react';
+import { Menu, X, Sun, Moon, Bell, Maximize, User, LogOut, Settings, Hexagon, CalendarCheck, CheckCircle2, Flame, Coins } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clsx } from 'clsx';
 import { isToday, isBefore, startOfToday, parseISO } from 'date-fns';
@@ -9,6 +9,7 @@ import { useFirestore } from '../lib/useFirestore';
 import { logoutUser } from '../lib/firebase';
 import { Logo } from './Logo';
 import { View } from './Sidebar';
+import { DailyRewards } from './DailyRewards';
 
 interface TopBarProps {
   onMenuToggle: () => void;
@@ -19,9 +20,10 @@ interface TopBarProps {
 export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProps) {
   const { theme, toggleTheme } = useTheme();
   const { user, isPremium, premiumPlan } = useAuth();
-  const { tasks } = useFirestore();
+  const { tasks, trades, sentiments, gamification, updateGamification } = useFirestore();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [isRewardsOpen, setIsRewardsOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
 
   useEffect(() => {
@@ -81,6 +83,31 @@ export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProp
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             Live Synced
           </span>
+        )}
+
+        {gamification && (
+          <div className="flex items-center space-x-2 bg-[#f0f4ff] dark:bg-white/[0.04] px-2.5 py-1.5 rounded-full border border-blue-100/50 dark:border-white/5 shadow-sm">
+            <button 
+              onClick={() => setIsRewardsOpen(true)}
+              className="flex items-center space-x-1.5 hover:opacity-80 transition-opacity outline-none"
+              title="Daily Rewards & Stakes"
+            >
+              <div className="flex items-center space-x-1">
+                <span className="text-[10px] font-black uppercase text-blue-600 dark:text-blue-400">LVL {gamification.level || 1}</span>
+                <span className="text-gray-300 dark:text-gray-600">|</span>
+              </div>
+              <div className="flex items-center space-x-1">
+                <Flame size={12} className={gamification.currentStreak > 0 ? "text-amber-500 fill-amber-500 animate-pulse" : "text-gray-400"} />
+                <span className="text-[11px] font-mono font-black text-gray-700 dark:text-gray-300">{gamification.currentStreak || 0}</span>
+                <span className="text-gray-300 dark:text-gray-600">|</span>
+              </div>
+              <div className="flex items-center space-x-1 pl-0.5">
+                <Coins size={12} className="text-amber-400" />
+                <span className="text-[11px] font-mono font-black text-gray-700 dark:text-gray-300">{gamification.whaleTokens || 0}</span>
+                <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase ml-0.5">WT</span>
+              </div>
+            </button>
+          </div>
         )}
 
         {isPremium ? (
@@ -232,6 +259,18 @@ export function TopBar({ onMenuToggle, isMobileMenuOpen, onSetView }: TopBarProp
           </AnimatePresence>
         </div>
       </div>
+      <AnimatePresence>
+        {isRewardsOpen && gamification && (
+          <DailyRewards
+            gamification={gamification}
+            updateGamification={updateGamification}
+            trades={trades}
+            sentiments={sentiments}
+            isOpen={isRewardsOpen}
+            onClose={() => setIsRewardsOpen(false)}
+          />
+        )}
+      </AnimatePresence>
     </header>
   );
 }

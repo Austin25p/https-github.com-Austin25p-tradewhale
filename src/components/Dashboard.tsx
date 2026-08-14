@@ -9,7 +9,8 @@ import { AccountConnectionModal } from './AccountConnectionModal';
 import { DirectTradeTerminal } from './DirectTradeTerminal';
 import { useConnections } from '../lib/useConnections';
 import { useBrokerSync } from '../lib/useBrokerSync';
-import { Wallet, Activity, TrendingUp, Hash, DollarSign, ArrowUpCircle, ArrowDownCircle, RefreshCw, Share2, Plus, LayoutGrid, Calendar, Newspaper, Filter, Calendar as CalendarIcon, ChevronDown, MonitorPlay, MoreVertical, Flame } from 'lucide-react';
+import { useFirestore } from '../lib/useFirestore';
+import { Wallet, Activity, TrendingUp, Hash, DollarSign, ArrowUpCircle, ArrowDownCircle, RefreshCw, Share2, Plus, LayoutGrid, Calendar, Newspaper, Filter, Calendar as CalendarIcon, ChevronDown, MonitorPlay, MoreVertical, Flame, Coins, Award } from 'lucide-react';
 import { TradeSyncModal } from './TradeSyncModal';
 import { View } from './Sidebar';
 
@@ -54,6 +55,7 @@ const StatBox = React.memo(({ title, value, prefix = '', suffix = '', isPositive
 ));
 
 export function Dashboard({ trades, onImport, onSetView }: DashboardProps) {
+  const { gamification } = useFirestore();
   const [sortConfig, setSortConfig] = React.useState<{key: keyof Trade | null, direction: 'asc' | 'desc'}>({ key: 'exitDate', direction: 'desc' });
   const [activeTemplate, setActiveTemplate] = useState<'metrics' | 'calendar' | 'news'>('metrics');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -134,22 +136,83 @@ export function Dashboard({ trades, onImport, onSetView }: DashboardProps) {
       <motion.header variants={itemVars} className="flex flex-col gap-4">
         {/* Top Info Bar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 py-2 border-b border-gray-200 dark:border-white/5 pb-4">
-          <div className="flex items-center space-x-3">
-             <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-white/5 flex items-center justify-center border border-blue-100 dark:border-white/5">
-                <MonitorPlay className="text-blue-500" size={20} />
-             </div>
-             <div>
-               <div className="flex items-center space-x-2">
-                 <span className="text-xs font-bold text-red-500 uppercase tracking-widest">Test</span>
-                 <span className="text-xs text-gray-500">• Test-123</span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+            <div className="flex items-center space-x-3">
+               <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-white/5 flex items-center justify-center border border-blue-100 dark:border-white/5">
+                  <MonitorPlay className="text-blue-500" size={20} />
                </div>
-               <div className="flex items-center space-x-2">
-                 <h1 className="text-lg font-bold text-gray-900 dark:text-white leading-tight flex items-center cursor-pointer hover:text-blue-500 transition-colors">
-                   Test Account <ChevronDown size={14} className="ml-1" />
-                 </h1>
+               <div>
+                 <div className="flex items-center space-x-2">
+                   <span className="text-xs font-bold text-red-500 uppercase tracking-widest">Test</span>
+                   <span className="text-xs text-gray-500">• Test-123</span>
+                 </div>
+                 <div className="flex items-center space-x-2">
+                   <h1 className="text-lg font-bold text-gray-900 dark:text-white leading-tight flex items-center cursor-pointer hover:text-blue-500 transition-colors">
+                     Test Account <ChevronDown size={14} className="ml-1" />
+                   </h1>
+                 </div>
+                 <p className="text-xs text-gray-400">VT Markets (Pty) Ltd • Synced 13 minutes ago</p>
                </div>
-               <p className="text-xs text-gray-400">VT Markets (Pty) Ltd • Synced 13 minutes ago</p>
-             </div>
+            </div>
+
+            {gamification && (
+              <div className="flex items-center space-x-4 bg-gray-50 dark:bg-white/[0.02] border border-gray-100 dark:border-white/5 px-4 py-2 rounded-xl shadow-sm">
+                {(() => {
+                  const levelXpNeeded = gamification.level * 1000;
+                  const currentXp = gamification.xp;
+                  const pct = Math.min(100, Math.max(0, (currentXp / levelXpNeeded) * 100));
+                  const r = 16;
+                  const circ = 2 * Math.PI * r;
+                  const strokeOffset = circ - (pct / 100) * circ;
+
+                  return (
+                    <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
+                      <svg className="w-full h-full transform -rotate-90">
+                        <circle
+                          cx="24"
+                          cy="24"
+                          r={r}
+                          className="stroke-gray-200 dark:stroke-white/5 fill-none"
+                          strokeWidth="3.5"
+                        />
+                        <circle
+                          cx="24"
+                          cy="24"
+                          r={r}
+                          className="stroke-amber-500 fill-none transition-all duration-500"
+                          strokeWidth="3.5"
+                          strokeDasharray={circ}
+                          strokeDashoffset={strokeOffset}
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <Coins size={14} className="text-amber-500 animate-pulse" />
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black text-gray-800 dark:text-gray-200 font-mono">{gamification.whaleTokens} WT</span>
+                    <span className="text-[10px] uppercase font-bold text-gray-400">Tokens</span>
+                  </div>
+                  <div className="mt-0.5">
+                    <div className="flex items-center gap-1 text-[10px] font-bold text-gray-500">
+                      <span>Lvl {gamification.level} Progress:</span>
+                      <span className="text-blue-500">{Math.floor((gamification.xp / (gamification.level * 1000)) * 100)}%</span>
+                    </div>
+                    <div className="w-24 bg-gray-200 dark:bg-white/5 rounded-full h-1 mt-0.5 overflow-hidden">
+                      <div 
+                        className="bg-blue-500 h-full rounded-full transition-all duration-300" 
+                        style={{ width: `${(gamification.xp / (gamification.level * 1000)) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
           
           <div className="flex w-full md:w-auto items-center justify-between md:justify-end space-x-2">

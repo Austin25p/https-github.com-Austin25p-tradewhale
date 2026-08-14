@@ -606,7 +606,7 @@ export function BacktestReplay() {
   const [showCorrelation, setShowCorrelation] = useState(false);
 
   // Replay Data Engine Mode state (REAL vs. SIMULATED)
-  const [dataMode, setDataMode] = useState<'SIMULATED' | 'REAL'>('REAL');
+  const [dataMode, setDataMode] = useState<'SIMULATED' | 'REAL'>('SIMULATED');
 
   const getRecommendedDates = (tf: Timeframe, mode: 'SIMULATED' | 'REAL') => {
     const end = new Date();
@@ -642,8 +642,8 @@ export function BacktestReplay() {
   };
 
   const [startDate, setStartDate] = useState(() => {
-    // Default to recommended 1 year of daily data for Real mode
-    const rec = getRecommendedDates('1D', 'REAL');
+    // Default to recommended 15 years of daily data for Simulated mode
+    const rec = getRecommendedDates('1D', 'SIMULATED');
     return rec.startDate;
   });
   const [endDate, setEndDate] = useState(() => {
@@ -1628,35 +1628,6 @@ export function BacktestReplay() {
         </div>
         
         <div className="flex items-center space-x-4">
-          <div className="glass-panel px-3 py-1.5 border border-indigo-500/20 bg-indigo-500/5 flex items-center space-x-2 rounded-lg">
-            <span className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider">Engine:</span>
-            <div className="flex rounded-md bg-black/40 p-0.5">
-              <button
-                onClick={() => handleDataModeChange('REAL')}
-                className={clsx(
-                  "px-2.5 py-1 text-xs font-semibold rounded-sm transition-all",
-                  dataMode === 'REAL' 
-                    ? "bg-indigo-600 text-white shadow-md" 
-                    : "text-gray-400 hover:text-white"
-                )}
-                title="Use real-world historical market prices"
-              >
-                Real Market
-              </button>
-              <button
-                onClick={() => handleDataModeChange('SIMULATED')}
-                className={clsx(
-                  "px-2.5 py-1 text-xs font-semibold rounded-sm transition-all",
-                  dataMode === 'SIMULATED' 
-                    ? "bg-indigo-600 text-white shadow-md" 
-                    : "text-gray-400 hover:text-white"
-                )}
-                title="Generate custom Brownian motion simulation"
-              >
-                Simulated
-              </button>
-            </div>
-          </div>
           <LiveTicker asset={selectedAsset} />
           <div className="glass-panel px-4 py-2 border border-gray-100 dark:border-white/5 flex space-x-6">
             <div className="flex flex-col">

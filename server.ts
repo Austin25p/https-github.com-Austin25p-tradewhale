@@ -647,6 +647,101 @@ Return the result as JSON matching the exact schema provided.`;
     }
   });
 
+  app.post("/api/gemini/analyze-trade-insight", async (req, res) => {
+    try {
+      const { targetTrade, successfulTrades } = req.body;
+      if (!targetTrade) {
+        return res.status(400).json({ success: false, error: "Missing targetTrade parameters." });
+      }
+
+      const ai = getGenAI();
+
+      const successTradesContext = (successfulTrades || []).map((t: any) => ({
+        symbol: t.symbol,
+        assetClass: t.assetClass,
+        direction: t.direction,
+        setup: t.setup,
+        marketSession: t.marketSession,
+        netPnL: t.netPnL,
+        sentimentTags: t.sentimentTags || [],
+        notes: t.notes || "",
+        entryPrice: t.entryPrice,
+        exitPrice: t.exitPrice,
+        rMultiple: t.rMultiple
+      }));
+
+      const targetTradeContext = {
+        symbol: targetTrade.symbol,
+        assetClass: targetTrade.assetClass,
+        direction: targetTrade.direction,
+        setup: targetTrade.setup,
+        marketSession: targetTrade.marketSession,
+        netPnL: targetTrade.netPnL,
+        sentimentTags: targetTrade.sentimentTags || [],
+        notes: targetTrade.notes || "",
+        entryPrice: targetTrade.entryPrice,
+        exitPrice: targetTrade.exitPrice,
+        rMultiple: targetTrade.rMultiple
+      };
+
+      const prompt = `You are a world-class behavioral trading psychologist and quantitative performance analyst.
+Your task is to analyze a selected trade and suggest potential improvements based on common patterns found in the user's successful trades (wins).
+
+SELECTED TRADE TO ANALYZE:
+${JSON.stringify(targetTradeContext, null, 2)}
+
+USER'S HISTORICAL SUCCESSFUL TRADES (WINS):
+${JSON.stringify(successTradesContext, null, 2)}
+
+Instructions:
+1. Compare this selected trade with the patterns found in the user's successful trades. Consider features like market session, setups, risk-reward ratios, sentiment tags, and emotional control.
+2. Identify strengths: What did they do right in this trade? (e.g. alignment with session, solid execution).
+3. Identify weaknesses: What fell short? (e.g. took a trade in an inactive session, negative emotions like FOMO, closed too early, poor risk-reward relative to their typical wins).
+4. Provide highly specific, actionable suggestions for improvement based on these comparisons.
+5. Identify any cognitive or behavioral biases displayed in their notes (e.g., FOMO, Loss Aversion, Overconfidence, Revenge Trading).
+6. Calculate a "Success CorrelationScore" (0-100) representing how closely this trade's parameters and execution align with their peak-performance (successful) trade patterns.
+
+Note: If the historical successful trades list is empty, analyze this trade on its own merits using top-tier Smarter Money Concepts (SMC) guidelines and general quantitative trading best practices, and mention that as more wins are logged, your analysis will automatically tailor to their custom success patterns.
+
+Return the result as JSON matching the exact schema provided.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.6-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              successCorrelationScore: { type: Type.INTEGER, description: "Score from 0 to 100 on how closely this trade matches successful patterns." },
+              strengths: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Strengths identified in this trade." },
+              weaknesses: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Weaknesses or execution issues identified in this trade." },
+              cognitiveBiases: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Cognitive biases identified in notes or execution (e.g., FOMO, Recency Bias, Loss Aversion)." },
+              improvementSuggestions: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "Actionable improvement suggestions based on successful trade patterns or standard best practices."
+              }
+            },
+            required: ["successCorrelationScore", "strengths", "weaknesses", "cognitiveBiases", "improvementSuggestions"]
+          }
+        }
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      res.json({
+        success: true,
+        data: parsed
+      });
+    } catch (error: any) {
+      console.error("Analyze trade insight error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to analyze trade insight."
+      });
+    }
+  });
+
   app.post("/api/validate-keys", async (req, res) => {
     try {
       const { platform, server, login, password } = req.body;

@@ -109,6 +109,24 @@
         "notes": { "type": "string" }
       },
       "required": ["userId", "symbol", "condition", "targetPrice", "isTriggered", "createdAt"]
+    },
+    "UserGamification": {
+      "title": "UserGamification",
+      "description": "User's gamification profile containing streaks, points, tokens, and reward history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "whaleTokens": { "type": "number" },
+        "currentStreak": { "type": "number" },
+        "longestStreak": { "type": "number" },
+        "lastClaimedDate": { "type": "string" },
+        "unlockedAchievements": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "xp", "level", "whaleTokens", "currentStreak", "longestStreak"]
     }
   },
   "firestore": {
@@ -135,6 +153,10 @@
     "/users/{userId}/price_alerts/{alertId}": {
       "schema": { "$ref": "#/entities/PriceAlert" },
       "description": "User's custom price alerts."
+    },
+    "/users/{userId}/gamification/{gamificationId}": {
+      "schema": { "$ref": "#/entities/UserGamification" },
+      "description": "User's gamification status."
     }
   }
 }

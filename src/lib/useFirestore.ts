@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db, auth } from './firebase';
-import { Trade, DailySentiment, Task, StrategyProfile, PriceAlert } from './types';
+import { Trade, DailySentiment, Task, StrategyProfile, PriceAlert, UserGamification } from './types';
 import { onAuthStateChanged } from 'firebase/auth';
 import { INITIAL_MOCK_TRADES, INITIAL_MOCK_SENTIMENTS, INITIAL_MOCK_TASKS, INITIAL_MOCK_STRATEGY_PROFILES } from './mockData';
 
@@ -12,6 +12,17 @@ export function useFirestore() {
   const [smcSettings, setSmcSettings] = useState<{ activeAsset: string, activeTimeframe: string } | null>(null);
   const [strategyProfiles, setStrategyProfiles] = useState<StrategyProfile[]>([]);
   const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
+  const [gamification, setGamification] = useState<UserGamification>({
+    id: 'status',
+    userId: '',
+    xp: 0,
+    level: 1,
+    whaleTokens: 10,
+    currentStreak: 0,
+    longestStreak: 0,
+    lastClaimedDate: '',
+    unlockedAchievements: []
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -21,6 +32,7 @@ export function useFirestore() {
     let unsubscribeSmc: () => void;
     let unsubscribeProfiles: () => void;
     let unsubscribeAlerts: () => void;
+    let unsubscribeGamification: () => void;
 
     const handleAuthChange = async (currentUser: any, isGuest: boolean) => {
       // Cleanup all existing listeners first
@@ -30,6 +42,7 @@ export function useFirestore() {
       if (unsubscribeSmc) unsubscribeSmc();
       if (unsubscribeProfiles) unsubscribeProfiles();
       if (unsubscribeAlerts) unsubscribeAlerts();
+      if (unsubscribeGamification) unsubscribeGamification();
 
       if (isGuest) {
         setLoading(true);
@@ -82,6 +95,25 @@ export function useFirestore() {
           setPriceAlerts([]);
         }
 
+        const localGamification = localStorage.getItem('tradewhale_guest_gamification');
+        if (localGamification) {
+          setGamification(JSON.parse(localGamification));
+        } else {
+          const defaultGamification: UserGamification = {
+            id: 'status',
+            userId: 'guest',
+            xp: 150,
+            level: 1,
+            whaleTokens: 25,
+            currentStreak: 0,
+            longestStreak: 0,
+            lastClaimedDate: '',
+            unlockedAchievements: []
+          };
+          setGamification(defaultGamification);
+          localStorage.setItem('tradewhale_guest_gamification', JSON.stringify(defaultGamification));
+        }
+
         setLoading(false);
       } else if (currentUser) {
         // --- FIREBASE SYNC ADAPTER ---
@@ -130,10 +162,19 @@ export function useFirestore() {
           setPriceAlerts([]);
         }
 
+        const cachedGamification = localStorage.getItem(`tradewhale_cache_gamification_${currentUser.uid}`);
+        if (cachedGamification) {
+          try { setGamification(JSON.parse(cachedGamification)); } catch (e) { 
+            setGamification({ id: 'status', userId: currentUser.uid, xp: 150, level: 1, whaleTokens: 25, currentStreak: 0, longestStreak: 0, lastClaimedDate: '', unlockedAchievements: [] });
+          }
+        } else {
+          setGamification({ id: 'status', userId: currentUser.uid, xp: 150, level: 1, whaleTokens: 25, currentStreak: 0, longestStreak: 0, lastClaimedDate: '', unlockedAchievements: [] });
+        }
+
         let fetchesComplete = 0;
         const checkReady = () => {
           fetchesComplete++;
-          if (fetchesComplete >= 6) setLoading(false);
+          if (fetchesComplete >= 7) setLoading(false);
         };
 
         const smcRef = doc(db, `users/${currentUser.uid}/smc_settings/default`);
@@ -249,12 +290,54 @@ export function useFirestore() {
           checkReady();
         });
 
+        const gamificationRef = doc(db, `users/${currentUser.uid}/gamification/status`);
+        unsubscribeGamification = onSnapshot(gamificationRef, (snapshot) => {
+          if (snapshot.exists()) {
+            const data = { id: snapshot.id, ...snapshot.data() } as UserGamification;
+            setGamification(data);
+            localStorage.setItem(`tradewhale_cache_gamification_${currentUser.uid}`, JSON.stringify(data));
+          } else {
+            const defaultGamification: UserGamification = {
+              id: 'status',
+              userId: currentUser.uid,
+              xp: 150,
+              level: 1,
+              whaleTokens: 25,
+              currentStreak: 0,
+              longestStreak: 0,
+              lastClaimedDate: '',
+              unlockedAchievements: []
+            };
+            setDoc(gamificationRef, {
+              ...defaultGamification,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            }).catch(e => console.warn("Could not write initial gamification:", e));
+          }
+          checkReady();
+        }, (error) => {
+          console.warn("Firestore gamification error, using local cache:", error);
+          checkReady();
+        });
+
       } else {
         setTrades([]);
         setSentiments({});
         setTasks([]);
         setSmcSettings(null);
         setStrategyProfiles([]);
+        setPriceAlerts([]);
+        setGamification({
+          id: 'status',
+          userId: '',
+          xp: 0,
+          level: 1,
+          whaleTokens: 0,
+          currentStreak: 0,
+          longestStreak: 0,
+          lastClaimedDate: '',
+          unlockedAchievements: []
+        });
         setLoading(false);
       }
     };
@@ -303,6 +386,7 @@ export function useFirestore() {
       if (unsubscribeSmc) unsubscribeSmc();
       if (unsubscribeProfiles) unsubscribeProfiles();
       if (unsubscribeAlerts) unsubscribeAlerts();
+      if (unsubscribeGamification) unsubscribeGamification();
     };
   }, []);
 
@@ -843,6 +927,35 @@ export function useFirestore() {
     }
   };
 
+  const updateGamification = async (updated: UserGamification) => {
+    const isGuest = localStorage.getItem('tradewhale_guest') === 'true';
+    if (isGuest) {
+      setGamification(updated);
+      localStorage.setItem('tradewhale_guest_gamification', JSON.stringify(updated));
+      return;
+    }
+
+    const uid = getUserId();
+    if (!uid) return;
+
+    setGamification(updated);
+    localStorage.setItem(`tradewhale_cache_gamification_${uid}`, JSON.stringify(updated));
+
+    if (auth.currentUser && navigator.onLine) {
+      try {
+        const gamificationRef = doc(db, `users/${auth.currentUser.uid}/gamification/status`);
+        const { id, userId, createdAt, ...data } = updated;
+        await setDoc(gamificationRef, {
+          ...data,
+          userId: auth.currentUser.uid,
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+      } catch (error) {
+        console.warn("Firestore gamification update deferred:", error);
+      }
+    }
+  };
+
   return {
     trades,
     sentiments,
@@ -851,6 +964,7 @@ export function useFirestore() {
     strategySettings: smcSettings,
     strategyProfiles,
     priceAlerts,
+    gamification,
     loading,
     addTrade,
     updateTrade,
@@ -867,6 +981,7 @@ export function useFirestore() {
     activateStrategyProfile,
     addPriceAlert,
     updatePriceAlert,
-    deletePriceAlert
+    deletePriceAlert,
+    updateGamification
   };
 }

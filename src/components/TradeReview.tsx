@@ -338,6 +338,7 @@ export function TradeReview({ trades, onUpdateTrade, onDeleteTrade, onAddTrade }
   // AI Journal & Analysis State Variables
   const [activeTrade, setActiveTrade] = useState<Trade | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isAnalyzingInsight, setIsAnalyzingInsight] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [tradeNotes, setTradeNotes] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -534,6 +535,52 @@ export function TradeReview({ trades, onUpdateTrade, onDeleteTrade, onAddTrade }
       toast.error(`Auto-journaling failed: ${error.message || error}`, { id: tid });
     } finally {
       setIsAnalyzing(false);
+    }
+  };
+
+  // AI Trigger handler to analyze a trade and suggest improvements based on successful patterns
+  const handleAIAnalyzeInsight = async () => {
+    if (!activeTrade) return;
+
+    setIsAnalyzingInsight(true);
+    const tid = toast.loading("AI Insight Engine comparing trade to successful historical patterns...");
+
+    try {
+      const successfulTrades = trades.filter(t => t.netPnL > 0);
+
+      const response = await secureFetch("/api/gemini/analyze-trade-insight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetTrade: {
+            ...activeTrade,
+            notes: tradeNotes
+          },
+          successfulTrades
+        })
+      });
+
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Failed to analyze trade insight");
+      }
+
+      const updated: Trade = {
+        ...activeTrade,
+        notes: tradeNotes,
+        aiInsight: result.data
+      };
+
+      if (onUpdateTrade) {
+        onUpdateTrade(updated);
+        setActiveTrade(updated);
+        toast.success("AI Improvement Insights generated!", { id: tid });
+      }
+    } catch (error: any) {
+      console.error(error);
+      toast.error(`Failed to generate insights: ${error.message || error}`, { id: tid });
+    } finally {
+      setIsAnalyzingInsight(false);
     }
   };
 
@@ -1426,6 +1473,136 @@ export function TradeReview({ trades, onUpdateTrade, onDeleteTrade, onAddTrade }
                         )}
                       </div>
                     )}
+
+                    {/* AI Improvement Insights Panel */}
+                    <div className="pt-4 border-t border-gray-200 dark:border-white/10 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center">
+                          <Cpu size={12} className="mr-1 text-blue-500" /> AI Success Pattern Insight
+                        </h4>
+                        {activeTrade.aiInsight && (
+                          <button
+                            type="button"
+                            onClick={handleAIAnalyzeInsight}
+                            disabled={isAnalyzingInsight}
+                            className="text-[9px] font-bold text-blue-500 hover:text-blue-600 flex items-center space-x-1 cursor-pointer"
+                          >
+                            <RefreshCw size={10} className={clsx(isAnalyzingInsight && "animate-spin")} />
+                            <span>Re-analyze</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {activeTrade.aiInsight ? (
+                        <div className="space-y-4">
+                          {/* Correlation Score */}
+                          <div className="p-3 bg-gray-50 dark:bg-white/[0.02] border border-gray-200 dark:border-white/5 rounded-xl flex items-center justify-between shadow-sm">
+                            <div>
+                              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Success Pattern Match</p>
+                              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                                Alignment with your top-performing trade setups and mindsets.
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <span className={clsx(
+                                "text-sm font-black font-display px-2.5 py-1 rounded-lg shadow-sm border",
+                                activeTrade.aiInsight.successCorrelationScore >= 80 
+                                  ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200/50 dark:border-emerald-500/20" 
+                                  : activeTrade.aiInsight.successCorrelationScore >= 50 
+                                  ? "bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200/50 dark:border-amber-500/20" 
+                                  : "bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-200/50 dark:border-rose-500/20"
+                              )}>
+                                {activeTrade.aiInsight.successCorrelationScore}% Match
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Strengths & Weaknesses */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="p-3 bg-emerald-500/[0.01] border border-emerald-500/10 rounded-xl space-y-1.5 shadow-sm">
+                              <p className="text-[9px] font-bold text-emerald-500 uppercase tracking-widest">Strengths</p>
+                              {activeTrade.aiInsight.strengths.length > 0 ? (
+                                <ul className="space-y-1 text-[11px] text-gray-600 dark:text-gray-300 list-disc list-inside">
+                                  {activeTrade.aiInsight.strengths.map((s, idx) => (
+                                    <li key={idx} className="leading-relaxed">{s}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="text-xs text-gray-400 italic">No specific strengths identified.</p>
+                              )}
+                            </div>
+
+                            <div className="p-3 bg-rose-500/[0.01] border border-rose-500/10 rounded-xl space-y-1.5 shadow-sm">
+                              <p className="text-[9px] font-bold text-rose-500 uppercase tracking-widest">Execution Flaws</p>
+                              {activeTrade.aiInsight.weaknesses.length > 0 ? (
+                                <ul className="space-y-1 text-[11px] text-gray-600 dark:text-gray-300 list-disc list-inside">
+                                  {activeTrade.aiInsight.weaknesses.map((w, idx) => (
+                                    <li key={idx} className="leading-relaxed">{w}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="text-xs text-gray-400 italic">No severe flaws found.</p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Cognitive Biases */}
+                          {activeTrade.aiInsight.cognitiveBiases && activeTrade.aiInsight.cognitiveBiases.length > 0 && (
+                            <div className="space-y-1.5">
+                              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Behavioral Biases Identified</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {activeTrade.aiInsight.cognitiveBiases.map((bias, i) => (
+                                  <span key={i} className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-200/50 dark:border-amber-500/20">
+                                    {bias}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Improvement Suggestions */}
+                          <div className="p-3 bg-blue-500/[0.01] border border-blue-500/10 rounded-xl space-y-2 shadow-sm">
+                            <p className="text-[9px] font-bold text-blue-500 uppercase tracking-widest">Actionable Improvement Advice</p>
+                            {activeTrade.aiInsight.improvementSuggestions.length > 0 ? (
+                              <ul className="space-y-1.5 text-[11px] text-gray-600 dark:text-gray-300">
+                                {activeTrade.aiInsight.improvementSuggestions.map((rec, idx) => (
+                                  <li key={idx} className="flex items-start space-x-1.5 leading-relaxed">
+                                    <span className="text-blue-500 font-bold shrink-0">→</span>
+                                    <span>{rec}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="text-xs text-gray-400 italic">No recommendations needed.</p>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-gray-50 dark:bg-white/[0.02] border border-dashed border-gray-200 dark:border-white/10 rounded-xl text-center space-y-3">
+                          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed max-w-md mx-auto">
+                            Examine historical wins in your Firestore Trade Log to calculate success similarity, flag cognitive biases, and receive tailor-made execution improvements.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleAIAnalyzeInsight}
+                            disabled={isAnalyzingInsight}
+                            className="mx-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 dark:disabled:bg-white/10 text-white font-bold text-xs rounded-lg transition-all flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm hover:shadow"
+                          >
+                            {isAnalyzingInsight ? (
+                              <>
+                                <Cpu className="w-3.5 h-3.5 animate-spin text-white" />
+                                <span>AI Cross-Matching wins...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3.5 h-3.5 text-white" />
+                                <span>Generate AI Insights</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
