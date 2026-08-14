@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Calculator as CalcIcon, DollarSign, Percent, Target, ShieldAlert, Hash, ChevronDown, ChevronUp, SlidersHorizontal, Info, Bookmark, Trash2, Clock, Search, ArrowLeft, BarChart2, TrendingUp, HelpCircle, RefreshCw, Skull, Layers, Plus, Play } from 'lucide-react';
+import { Calculator as CalcIcon, DollarSign, Percent, Target, ShieldAlert, Hash, ChevronDown, ChevronUp, SlidersHorizontal, Info, Bookmark, Trash2, Clock, Search, ArrowLeft, BarChart2, TrendingUp, HelpCircle, RefreshCw, Skull, Layers, Plus, Play, Lock, Paintbrush } from 'lucide-react';
 import { clsx } from 'clsx';
 import { LineChart as RechartsLineChart, Line, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
 import { useHaptic } from '../lib/haptic';
@@ -99,6 +99,43 @@ export function Calculator() {
   const [pipQuoteCurrency, setPipQuoteCurrency] = useState<string>('USD');
   const [pipAccountCurrency, setPipAccountCurrency] = useState<string>('USD');
   const [savedTrades, setSavedTrades] = useState<SavedTrade[]>([]);
+
+  // Kelly Criterion state
+  const [kellyWinRate, setKellyWinRate] = useState('50');
+  const [kellyRatio, setKellyRatio] = useState('2');
+  const [kellyFraction, setKellyFraction] = useState('0.5');
+  const [isKellyUnlocked, setIsKellyUnlocked] = useState(false);
+
+  const kellyResult = React.useMemo(() => {
+    const w = (parseFloat(kellyWinRate) || 0) / 100;
+    const b = parseFloat(kellyRatio) || 0;
+    const f = parseFloat(kellyFraction) || 1;
+
+    if (w <= 0 || w >= 1 || b <= 0) return 0;
+    const k = w - (1 - w) / b;
+    return Math.max(0, k * f * 100);
+  }, [kellyWinRate, kellyRatio, kellyFraction]);
+
+  React.useEffect(() => {
+    const checkUnlock = () => {
+      const keys = Object.keys(localStorage);
+      const purchasedKey = keys.find(k => k.startsWith('tradewhale_shop_purchased_'));
+      if (purchasedKey) {
+        try {
+          const purchased = JSON.parse(localStorage.getItem(purchasedKey) || '[]');
+          if (purchased.includes('tool-kelly-optimizer')) {
+            setIsKellyUnlocked(true);
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
+    };
+    checkUnlock();
+    // Poll to react immediately if shop tab changes state
+    const interval = setInterval(checkUnlock, 2000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Trade Planner Filters
   const [plannerSearchQuery, setPlannerSearchQuery] = useState('');
@@ -767,6 +804,110 @@ export function Calculator() {
 
   if (activeCalculator === 'RiskOfRuin') {
     return <RiskOfRuinCalculator renderSubHeader={renderSubHeader} />;
+  }
+
+  if (activeCalculator === 'Kelly') {
+    return (
+      <div className="space-y-6 max-w-5xl mx-auto animate-in fade-in slide-in-from-right-2 duration-300 pb-20 md:pb-6">
+        {renderSubHeader('Kelly Criterion Optimizer', <Bookmark className="text-fuchsia-500" size={20} />, 'Determine optimal risk sizing based on win rate and reward-to-risk ratio.')}
+        
+        {!isKellyUnlocked ? (
+          <div className="bg-gradient-to-br from-white to-gray-50/50 dark:from-[#141416]/50 dark:to-[#0F0F11] border border-fuchsia-500/20 rounded-2xl p-8 text-center max-w-xl mx-auto space-y-6 shadow-xl relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-fuchsia-500/10 rounded-full blur-2xl pointer-events-none" />
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-fuchsia-500/10 border border-fuchsia-500/20 flex items-center justify-center text-fuchsia-400">
+              <Lock size={32} />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-xl font-black text-gray-900 dark:text-white">Kelly Optimizer Pro Locked</h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+                This premium risk planning suite is currently locked. Upgrade your terminal at the **Whale Shop** inside your **Oceanic Trader Academy** dashboard to unlock the mathematical formula for compounding equity growth.
+              </p>
+            </div>
+            <div className="bg-fuchsia-500/5 border border-fuchsia-500/10 p-4 rounded-xl text-xs text-fuchsia-600 dark:text-fuchsia-300 font-bold flex justify-center items-center gap-1.5">
+              <span>Cost to Unlock:</span>
+              <span className="font-mono bg-fuchsia-500/20 px-2.5 py-1 rounded-full border border-fuchsia-500/30 text-gray-800 dark:text-white">40 Whale Tokens (WT)</span>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white dark:bg-[#151516] rounded-xl border border-gray-200 dark:border-white/5 shadow-sm p-6 space-y-4">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Kelly Parameters</h2>
+              
+              <div className="space-y-2">
+                <label className="text-sm font-bold text-gray-700 dark:text-gray-300 block">Historical Win Rate (%)</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                    <Percent size={18} className="text-gray-400" />
+                  </div>
+                  <input
+                    type="number"
+                    value={kellyWinRate}
+                    onChange={(e) => setKellyWinRate(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-black/20 text-gray-900 dark:text-white border border-gray-200 dark:border-white/10 rounded-xl px-12 py-3 outline-none focus:border-fuchsia-400 focus:ring-1 focus:ring-fuchsia-400/30 transition-all font-mono text-lg"
+                    placeholder="55"
+                    max="100"
+                    min="1"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm font-bold text-gray-700 dark:text-gray-300 block">Reward-to-Risk Ratio (b : 1)</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                    <Target size={18} className="text-gray-400" />
+                  </div>
+                  <input
+                    type="number"
+                    value={kellyRatio}
+                    onChange={(e) => setKellyRatio(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-black/20 text-gray-900 dark:text-white border border-gray-200 dark:border-white/10 rounded-xl px-12 py-3 outline-none focus:border-fuchsia-400 focus:ring-1 focus:ring-fuchsia-400/30 transition-all font-mono text-lg"
+                    placeholder="1.5"
+                    step="0.1"
+                    min="0.1"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm font-bold text-gray-700 dark:text-gray-300 block">Kelly Fraction Sizing</label>
+                <select
+                  value={kellyFraction}
+                  onChange={(e) => setKellyFraction(e.target.value)}
+                  className="w-full bg-gray-50 dark:bg-black/20 text-gray-900 dark:text-white border border-gray-200 dark:border-white/10 rounded-xl px-4 py-3 outline-none focus:border-fuchsia-400 focus:ring-1 focus:ring-fuchsia-400/30 transition-all font-sans font-bold"
+                >
+                  <option value="1">Full Kelly (Aggressive)</option>
+                  <option value="0.5">Half Kelly (Recommended)</option>
+                  <option value="0.25">Quarter Kelly (Conservative)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="bg-gradient-to-br from-fuchsia-500/10 via-purple-500/10 to-transparent border border-fuchsia-500/20 rounded-xl p-8 text-center shadow-sm">
+                <h3 className="text-fuchsia-500 font-bold tracking-widest text-xs uppercase mb-1">Recommended Risk Size</h3>
+                <div className="text-6xl font-black text-fuchsia-500 mb-2 font-mono">
+                  {kellyResult > 0 ? `${kellyResult.toFixed(2)}%` : '0.00%'}
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm mx-auto leading-relaxed mt-3">
+                  Kelly sizing represents the mathematically optimal fraction of bankroll to wager on each trade to maximize compounding growth.
+                </p>
+              </div>
+
+              <div className="bg-fuchsia-500/5 dark:bg-fuchsia-500/[0.02] rounded-xl border border-fuchsia-500/10 p-5 text-xs text-gray-500 dark:text-gray-400 space-y-3">
+                <h4 className="font-bold text-gray-900 dark:text-white uppercase tracking-wider">Formula Mechanics:</h4>
+                <p className="leading-relaxed">
+                  The standard Kelly formula is: <span className="font-mono text-fuchsia-500">K% = W - (1 - W) / b</span>, where <span className="font-bold text-white">W</span> is win rate, and <span className="font-bold text-white">b</span> is the reward-to-risk payoff ratio.
+                </p>
+                <p className="leading-relaxed">
+                  Fractional Kelly (Half, Quarter) is widely preferred by institutions and hedge funds to reduce drawdowns and absorb unexpected slippage.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (

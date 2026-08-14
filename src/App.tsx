@@ -57,6 +57,20 @@ export default function App() {
   const { trades, sentiments, tasks, priceAlerts, loading, addTrade, updateTrade, deleteTrade, addTask, updateTask, deleteTask, addPriceAlert, updatePriceAlert, deletePriceAlert } = useFirestore();
 
   useEffect(() => {
+    if (user?.uid) {
+      const equipped = localStorage.getItem(`tradewhale_equipped_theme_${user.uid}`);
+      if (equipped && equipped !== 'default') {
+        // Remove existing theme- classes
+        document.documentElement.className = document.documentElement.className
+          .split(' ')
+          .filter(c => !c.startsWith('theme-'))
+          .join(' ');
+        document.documentElement.classList.add(`theme-${equipped}`);
+      }
+    }
+  }, [user]);
+
+  useEffect(() => {
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target;
       if (target instanceof Element) {

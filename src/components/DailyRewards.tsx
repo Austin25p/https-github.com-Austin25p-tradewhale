@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Trophy, Calendar, Zap, AlertCircle, Coins, Flame, CheckCircle, ChevronRight, Lock, Target, TrendingUp, Compass, Smile, Award, Activity, ShieldCheck, HelpCircle, RefreshCw } from 'lucide-react';
+import { Sparkles, Trophy, Calendar, Zap, AlertCircle, Coins, Flame, CheckCircle, ChevronRight, Lock, Target, TrendingUp, Compass, Smile, Award, Activity, ShieldCheck, HelpCircle, RefreshCw, ShoppingBag, Paintbrush, Wrench } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserGamification, Trade, DailySentiment } from '../lib/types';
 import { format, differenceInDays, parseISO, subDays } from 'date-fns';
@@ -45,6 +45,64 @@ const WEEKLY_REWARDS = [
   { day: 7, xp: 500, tokens: 50, label: "Day 7", mega: true },
 ];
 
+export interface ShopItem {
+  id: string;
+  title: string;
+  description: string;
+  cost: number;
+  type: 'theme' | 'tool' | 'badge';
+  icon: any;
+  color: string;
+}
+
+const SHOP_ITEMS: ShopItem[] = [
+  {
+    id: 'badge-poseidon',
+    title: "Poseidon's Gaze Badge",
+    description: "An ancient sea deity's aura displaying exclusive blue status credentials across your cards.",
+    cost: 15,
+    type: 'badge',
+    icon: ShieldCheck,
+    color: 'from-blue-400 to-cyan-500 text-blue-500 bg-blue-500/10 border-blue-500/20'
+  },
+  {
+    id: 'theme-deep-emerald',
+    title: "Deep Sea Emerald Theme",
+    description: "Saturates your trade panel in an eye-friendly, luxurious emerald-green bioluminescent glow.",
+    cost: 20,
+    type: 'theme',
+    icon: Paintbrush,
+    color: 'from-emerald-400 to-teal-500 text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
+  },
+  {
+    id: 'theme-sunset-coral',
+    title: "Sunset Coral Theme",
+    description: "Bathes your entire layout in warm crimson coral reef gradients, beautiful for evening focus.",
+    cost: 25,
+    type: 'theme',
+    icon: Paintbrush,
+    color: 'from-orange-400 to-rose-500 text-rose-500 bg-rose-500/10 border-rose-500/20'
+  },
+  {
+    id: 'theme-midnight-abyss',
+    title: "Midnight Abyss Theme",
+    description: "Deep obsidian theme with dark neon purple accents, mimicking the twilight trenches.",
+    cost: 35,
+    type: 'theme',
+    icon: Paintbrush,
+    color: 'from-purple-400 to-indigo-500 text-indigo-500 bg-indigo-500/10 border-indigo-500/20'
+  },
+  {
+    id: 'tool-kelly-optimizer',
+    title: "Kelly Optimizer Pro",
+    description: "Unlocks a premium Kelly Criterion position size planning formula inside your Calculator module.",
+    cost: 40,
+    type: 'tool',
+    icon: Wrench,
+    color: 'from-amber-400 to-orange-500 text-amber-500 bg-amber-500/10 border-amber-500/20'
+  }
+];
+
 export function DailyRewards({
   gamification,
   updateGamification,
@@ -54,9 +112,22 @@ export function DailyRewards({
   onClose,
 }: DailyRewardsProps) {
   const haptic = useHaptic();
-  const [activeTab, setActiveTab] = useState<'daily' | 'stakes' | 'achievements' | 'history'>('daily');
+  const [activeTab, setActiveTab] = useState<'daily' | 'stakes' | 'achievements' | 'shop' | 'history'>('daily');
   const [claiming, setClaiming] = useState(false);
   const [claimSuccess, setClaimSuccess] = useState<string | null>(null);
+
+  // Shop state loaded relative to user ID
+  const [purchasedItems, setPurchasedItems] = useState<string[]>(() => {
+    const key = `tradewhale_shop_purchased_${gamification.userId || 'guest'}`;
+    const cached = localStorage.getItem(key);
+    return cached ? JSON.parse(cached) : ['default'];
+  });
+
+  const [equippedTheme, setEquippedTheme] = useState<string>(() => {
+    const key = `tradewhale_equipped_theme_${gamification.userId || 'guest'}`;
+    const cached = localStorage.getItem(key);
+    return cached || 'default';
+  });
 
   // Milestone Celebration State
   const [celebratedBadge, setCelebratedBadge] = useState<BadgeDefinition | null>(null);
@@ -98,6 +169,28 @@ export function DailyRewards({
     const key = `tradewhale_token_history_${gamification.userId || 'guest'}`;
     localStorage.setItem(key, JSON.stringify(tokenHistory));
   }, [tokenHistory, gamification.userId]);
+
+  // Sync purchased items to localstorage
+  useEffect(() => {
+    const key = `tradewhale_shop_purchased_${gamification.userId || 'guest'}`;
+    localStorage.setItem(key, JSON.stringify(purchasedItems));
+  }, [purchasedItems, gamification.userId]);
+
+  // Sync and apply equipped theme class to document element
+  useEffect(() => {
+    const key = `tradewhale_equipped_theme_${gamification.userId || 'guest'}`;
+    localStorage.setItem(key, equippedTheme);
+
+    // Apply the active premium theme classes
+    document.documentElement.className = document.documentElement.className
+      .split(' ')
+      .filter(c => !c.startsWith('theme-'))
+      .join(' ');
+
+    if (equippedTheme !== 'default') {
+      document.documentElement.classList.add(`theme-${equippedTheme}`);
+    }
+  }, [equippedTheme, gamification.userId]);
 
   if (!isOpen) return null;
 
@@ -521,6 +614,17 @@ export function DailyRewards({
             Badges
           </button>
           <button
+            onClick={() => { haptic('light'); setActiveTab('shop'); }}
+            className={`py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              activeTab === 'shop'
+                ? 'bg-blue-500 text-white shadow-md'
+                : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5'
+            }`}
+          >
+            <ShoppingBag size={13} />
+            Whale Shop
+          </button>
+          <button
             onClick={() => { haptic('light'); setActiveTab('history'); }}
             className={`py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
               activeTab === 'history'
@@ -917,6 +1021,205 @@ export function DailyRewards({
                     ))
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Tab 5: Whale Shop */}
+          {activeTab === 'shop' && (
+            <div className="space-y-6">
+              <div className="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-transparent border border-blue-500/15 p-4.5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <ShoppingBag size={16} className="text-amber-500 animate-pulse" />
+                    Whale Tokens Exchange Shop
+                  </h3>
+                  <p className="text-xs text-gray-500 max-w-xl leading-relaxed">
+                    Trade your hard-earned **Whale Tokens (WT)** for exclusive visual themes, badges, and professional calculations suites to power up your terminal consistency.
+                  </p>
+                </div>
+                <div className="bg-amber-500/10 border border-amber-500/20 px-4 py-2 rounded-xl flex items-center gap-2 self-start md:self-auto shrink-0 shadow-sm">
+                  <Coins className="text-amber-500 w-5 h-5" />
+                  <div>
+                    <span className="block text-[10px] text-amber-500 font-bold uppercase tracking-widest">Your Balance</span>
+                    <span className="font-mono font-black text-base text-amber-600 dark:text-amber-400 leading-none">{gamification.whaleTokens} WT</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Default owned item option first */}
+                <div 
+                  className={`p-4.5 rounded-2xl border flex flex-col justify-between transition-all bg-gradient-to-br from-white to-gray-50/50 dark:from-[#141416]/50 dark:to-[#0F0F11] border-gray-200 dark:border-white/10 ${
+                    equippedTheme === 'default' ? 'ring-2 ring-emerald-500/20 border-emerald-500/30' : ''
+                  }`}
+                >
+                  <div className="flex gap-3 items-start">
+                    <div className="w-10 h-10 rounded-xl shrink-0 bg-gradient-to-br from-gray-400 to-gray-500 text-gray-500 bg-gray-500/10 border-gray-500/20 flex items-center justify-center border shadow-inner">
+                      <Paintbrush size={20} />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="text-sm font-black text-gray-900 dark:text-white leading-tight">Oceanic Classic Theme</h4>
+                        <span className="text-[9px] uppercase font-bold text-gray-400 bg-gray-100 dark:bg-white/5 px-2 py-0.5 rounded-full">
+                          theme
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-500 leading-relaxed">The classic, ultra-sleek Tradewhale dashboard setup featuring signature blue focus hues.</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between gap-4 pt-3 border-t border-gray-100 dark:border-white/5">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] uppercase font-bold text-gray-400">Cost:</span>
+                      <span className="font-mono font-black text-xs text-amber-500 flex items-center gap-1">
+                        <Coins size={12} /> 0 WT
+                      </span>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        haptic('medium');
+                        audioSystem.play('click_heavy');
+                        setEquippedTheme('default');
+                        setClaimSuccess(`Equipped Classic Theme! 🎨`);
+                        setTimeout(() => setClaimSuccess(null), 3000);
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm ${
+                        equippedTheme === 'default'
+                          ? 'bg-emerald-500 text-white shadow-emerald-500/10'
+                          : 'bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-white/5 dark:hover:bg-white/10 dark:text-gray-300'
+                      }`}
+                    >
+                      {equippedTheme === 'default' ? 'Active' : 'Equip'}
+                    </button>
+                  </div>
+                </div>
+
+                {SHOP_ITEMS.map((item) => {
+                  const ItemIcon = item.icon;
+                  const isPurchased = purchasedItems.includes(item.id);
+                  const isEquipped = item.type === 'theme' ? equippedTheme === item.id : false;
+                  const canAfford = gamification.whaleTokens >= item.cost;
+
+                  const handleBuy = async () => {
+                    if (isPurchased) {
+                      if (item.type === 'theme') {
+                        haptic('medium');
+                        audioSystem.play('click_heavy');
+                        setEquippedTheme(item.id);
+                        setClaimSuccess(`Equipped ${item.title}! 🎨`);
+                        setTimeout(() => setClaimSuccess(null), 3000);
+                      }
+                      return;
+                    }
+
+                    if (!canAfford) {
+                      haptic('light');
+                      audioSystem.play('error');
+                      return;
+                    }
+
+                    haptic('heavy');
+                    audioSystem.play('success');
+
+                    // Deduct tokens and persist
+                    const updated: UserGamification = {
+                      ...gamification,
+                      whaleTokens: gamification.whaleTokens - item.cost,
+                      unlockedAchievements: item.type === 'badge' 
+                        ? [...gamification.unlockedAchievements, item.id] 
+                        : gamification.unlockedAchievements
+                    };
+
+                    await updateGamification(updated);
+
+                    // Add to purchased list
+                    setPurchasedItems(prev => [...prev, item.id]);
+
+                    // Add transaction
+                    const newTx: TokenTransaction = {
+                      id: `tx-shop-${Date.now()}`,
+                      type: 'spend',
+                      amount: item.cost,
+                      reason: `Purchased: ${item.title}`,
+                      timestamp: new Date().toISOString()
+                    };
+                    setTokenHistory(prev => [newTx, ...prev]);
+
+                    // If theme, equip automatically
+                    if (item.type === 'theme') {
+                      setEquippedTheme(item.id);
+                    }
+
+                    setClaimSuccess(`Successfully purchased ${item.title}! 🐋`);
+                    setTimeout(() => setClaimSuccess(null), 4000);
+                  };
+
+                  return (
+                    <div 
+                      key={item.id}
+                      className={`p-4.5 rounded-2xl border flex flex-col justify-between transition-all bg-gradient-to-br from-white to-gray-50/50 dark:from-[#141416]/50 dark:to-[#0F0F11] border-gray-200 dark:border-white/10 ${
+                        isEquipped ? 'ring-2 ring-emerald-500/20 border-emerald-500/30' : ''
+                      }`}
+                    >
+                      <div className="flex gap-3 items-start">
+                        <div className={`w-10 h-10 rounded-xl shrink-0 bg-gradient-to-br flex items-center justify-center border shadow-inner ${item.color}`}>
+                          <ItemIcon size={20} />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="text-sm font-black text-gray-900 dark:text-white leading-tight">{item.title}</h4>
+                            <span className="text-[9px] uppercase font-bold text-gray-400 bg-gray-100 dark:bg-white/5 px-2 py-0.5 rounded-full">
+                              {item.type}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 leading-relaxed">{item.description}</p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between gap-4 pt-3 border-t border-gray-100 dark:border-white/5">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] uppercase font-bold text-gray-400">Cost:</span>
+                          <span className="font-mono font-black text-xs text-amber-500 flex items-center gap-1">
+                            <Coins size={12} /> {item.cost} WT
+                          </span>
+                        </div>
+
+                        {isPurchased ? (
+                          item.type === 'theme' ? (
+                            <button
+                              onClick={handleBuy}
+                              className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm ${
+                                isEquipped
+                                  ? 'bg-emerald-500 text-white shadow-emerald-500/10'
+                                  : 'bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-white/5 dark:hover:bg-white/10 dark:text-gray-300'
+                              }`}
+                            >
+                              {isEquipped ? 'Active' : 'Equip'}
+                            </button>
+                          ) : (
+                            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-500 flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
+                              <CheckCircle size={11} /> Unlocked
+                            </span>
+                          )
+                        ) : (
+                          <button
+                            onClick={handleBuy}
+                            disabled={!canAfford}
+                            className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm ${
+                              canAfford
+                                ? 'bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white'
+                                : 'bg-gray-100 dark:bg-white/5 text-gray-400 dark:text-gray-600 cursor-not-allowed'
+                            }`}
+                          >
+                            Buy Item
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

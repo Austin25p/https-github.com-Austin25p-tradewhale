@@ -32,6 +32,24 @@
     --mesh-3: hsla(45, 30%, 96%, 1); 
   }
 
+  :root.theme-deep-emerald {
+    --mesh-1: hsla(150, 50%, 94%, 1); 
+    --mesh-2: hsla(160, 40%, 95%, 1); 
+    --mesh-3: hsla(140, 30%, 94%, 1); 
+  }
+
+  :root.theme-sunset-coral {
+    --mesh-1: hsla(10, 50%, 96%, 1); 
+    --mesh-2: hsla(25, 45%, 96%, 1); 
+    --mesh-3: hsla(350, 40%, 95%, 1); 
+  }
+
+  :root.theme-midnight-abyss {
+    --mesh-1: hsla(280, 50%, 96%, 1); 
+    --mesh-2: hsla(240, 40%, 95%, 1); 
+    --mesh-3: hsla(260, 30%, 96%, 1); 
+  }
+
   :root.dark {
     /* Dark Mode Fundamentals */
     --app-bg: #030303;
@@ -39,6 +57,27 @@
     --mesh-1: hsla(253,16%,7%,1);
     --mesh-2: hsla(225,39%,10%,1);
     --mesh-3: hsla(262,40%,12%,1);
+  }
+
+  :root.dark.theme-deep-emerald {
+    --app-bg: #020804;
+    --mesh-1: hsla(150, 30%, 5%, 1);
+    --mesh-2: hsla(165, 40%, 6%, 1);
+    --mesh-3: hsla(145, 25%, 6%, 1);
+  }
+
+  :root.dark.theme-sunset-coral {
+    --app-bg: #0c0303;
+    --mesh-1: hsla(10, 35%, 6%, 1);
+    --mesh-2: hsla(25, 30%, 6%, 1);
+    --mesh-3: hsla(350, 25%, 6%, 1);
+  }
+
+  :root.dark.theme-midnight-abyss {
+    --app-bg: #020205;
+    --mesh-1: hsla(280, 25%, 5%, 1);
+    --mesh-2: hsla(245, 30%, 5%, 1);
+    --mesh-3: hsla(265, 20%, 5%, 1);
   }
 }
 
