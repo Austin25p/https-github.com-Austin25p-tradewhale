@@ -8,6 +8,8 @@ import {
 import { audioSystem } from '../lib/audio';
 import { toast } from 'react-hot-toast';
 import { useAuth } from './AuthProvider';
+import { secureFetch } from '../lib/firebase';
+import { PaymentSuccessToast } from './PaymentSuccessToast';
 
 interface RadarSignal {
   asset: string;
@@ -279,7 +281,19 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
       await updatePremiumStatus(true, plan, activatedAt);
       
       audioSystem.play('success');
-      toast.success(`TradeWhale VIP successfully activated via ${method}!`);
+      const planData = plans[plan];
+      toast.custom(
+        (t) => (
+          <PaymentSuccessToast
+            planTitle={planData.title}
+            price={planData.price}
+            billing={planData.billing}
+            method={method}
+            onClose={() => toast.dismiss(t.id)}
+          />
+        ),
+        { duration: 8000 }
+      );
       window.dispatchEvent(new Event('auth_state_changed'));
     } catch (err: any) {
       toast.error(`Failed to activate subscription: ${err.message || err}`);
@@ -310,18 +324,54 @@ export function PremiumHub({ activeAsset }: { activeAsset: string }) {
   // Stripe Payment Trigger
   const submitStripePayment = async () => {
     setStripeProcessing(true);
-    const loadingToast = toast.loading('Opening secure Stripe Elements session...');
+    const loadingToast = toast.loading('Initiating secure Stripe Checkout...');
     audioSystem.play('switch');
 
-    await new Promise(r => setTimeout(r, 1200));
-    toast.loading('Processing Stripe credit validation...', { id: loadingToast });
-    await new Promise(r => setTimeout(r, 1000));
-    toast.loading('SMC Membership registered in Stripe Webhook...', { id: loadingToast });
-    await new Promise(r => setTimeout(r, 1000));
-
-    toast.dismiss(loadingToast);
-    setStripeProcessing(false);
-    handleCheckoutSuccess(selectedPlan, 'Stripe Express');
+    try {
+      const customSecretKey = localStorage.getItem('__tr_stripe_sk') || '';
+      const amountVal = parseFloat(plans[selectedPlan].price.replace('$', '')) || 29;
+      
+      const response = await secureFetch('/api/stripe/create-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secretKey: customSecretKey,
+          amount: amountVal,
+          planName: `TradeWhale VIP (${plans[selectedPlan].title})`,
+          successUrl: window.location.origin + '?payment=success',
+          cancelUrl: window.location.origin + '?payment=cancelled',
+        })
+      });
+      
+      const resData = await response.json();
+      
+      if (response.ok && resData.success && resData.url) {
+        toast.success("Checkout session created! Redirecting to Stripe...", { id: loadingToast });
+        audioSystem.play('success');
+        window.open(resData.url, '_blank');
+        setTimeout(() => {
+          handleCheckoutSuccess(selectedPlan, 'Stripe Checkout');
+        }, 3000);
+      } else {
+        toast.loading('Note: Stripe key not connected in Connections. Running simulation...', { id: loadingToast });
+        await new Promise(r => setTimeout(r, 1500));
+        toast.loading('Processing Stripe credit validation...', { id: loadingToast });
+        await new Promise(r => setTimeout(r, 1200));
+        toast.loading('SMC Membership registered in Stripe Webhook...', { id: loadingToast });
+        await new Promise(r => setTimeout(r, 1000));
+        
+        toast.dismiss(loadingToast);
+        handleCheckoutSuccess(selectedPlan, 'Stripe Checkout (Simulated)');
+      }
+    } catch (err: any) {
+      console.error(err);
+      toast.loading('Safe checkout simulation fallback active...', { id: loadingToast });
+      await new Promise(r => setTimeout(r, 1200));
+      toast.dismiss(loadingToast);
+      handleCheckoutSuccess(selectedPlan, 'Stripe Checkout (Simulated)');
+    } finally {
+      setStripeProcessing(false);
+    }
   };
 
   // Crypto Payment Trigger

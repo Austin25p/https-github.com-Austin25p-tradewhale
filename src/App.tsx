@@ -33,6 +33,7 @@ import { useTheme } from './components/ThemeProvider';
 import { useHaptic } from './lib/haptic';
 import { audioSystem } from './lib/audio';
 import { Onboarding } from './components/Onboarding';
+import { Toaster } from 'react-hot-toast';
 
 import { ConnectionsView } from './components/ConnectionsView';
 
@@ -167,6 +168,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#eff4f9] dark:bg-[#030611] flex overflow-hidden font-sans text-gray-900 dark:text-gray-100 selection:bg-blue-500/30">
+      <Toaster position="top-right" reverseOrder={false} />
       <AnimatedBackground />
       
       <div className="print:hidden">

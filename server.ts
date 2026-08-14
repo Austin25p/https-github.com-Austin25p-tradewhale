@@ -11,6 +11,7 @@ import { WebSocketServer } from "ws";
 import { createServer } from "http";
 import * as admin from "firebase-admin";
 import fs from "fs";
+import Stripe from "stripe";
 
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -738,6 +739,78 @@ Return the result as JSON matching the exact schema provided.`;
       res.status(500).json({
         success: false,
         error: error.message || "Failed to analyze trade insight."
+      });
+    }
+  });
+
+  // Stripe Connection and Payments API
+  app.post("/api/stripe/verify", async (req, res) => {
+    try {
+      const { secretKey } = req.body;
+      const keyToUse = secretKey || process.env.STRIPE_SECRET_KEY;
+      if (!keyToUse) {
+        return res.status(400).json({ success: false, error: "Stripe Secret Key is required to verify connection." });
+      }
+
+      // Lazy initialization of Stripe to prevent crashing if keys are missing
+      const stripeClient = new Stripe(keyToUse);
+
+      // Verify key by retrieving account balance (real API call)
+      const balance = await stripeClient.balance.retrieve();
+      res.json({
+        success: true,
+        message: "Stripe payment account connected and verified successfully!",
+        livemode: balance.livemode
+      });
+    } catch (error: any) {
+      console.error("Stripe verification error:", error);
+      res.status(400).json({
+        success: false,
+        error: error.message || "Failed to verify Stripe connection. Please check your Secret Key."
+      });
+    }
+  });
+
+  app.post("/api/stripe/create-checkout", async (req, res) => {
+    try {
+      const { secretKey, amount, currency, planName, successUrl, cancelUrl } = req.body;
+      const keyToUse = secretKey || process.env.STRIPE_SECRET_KEY;
+      if (!keyToUse) {
+        return res.status(400).json({ success: false, error: "Stripe Secret Key is missing. Please configure it under Connections." });
+      }
+
+      const stripeClient = new Stripe(keyToUse);
+      const unitAmount = Math.round((parseFloat(amount) || 29) * 100);
+
+      const session = await stripeClient.checkout.sessions.create({
+        payment_method_types: ["card"],
+        line_items: [
+          {
+            price_data: {
+              currency: currency || "usd",
+              product_data: {
+                name: planName || "Tradewhale Premium Tier",
+                description: "Access to elite institutional signals, live orderflow depth, and premium algorithmic bots.",
+              },
+              unit_amount: unitAmount,
+            },
+            quantity: 1,
+          },
+        ],
+        mode: "payment",
+        success_url: successUrl || `${req.headers.referer || 'http://localhost:3000/'}?payment=success`,
+        cancel_url: cancelUrl || `${req.headers.referer || 'http://localhost:3000/'}?payment=cancelled`,
+      });
+
+      res.json({
+        success: true,
+        url: session.url
+      });
+    } catch (error: any) {
+      console.error("Stripe Checkout creation error:", error);
+      res.status(500).json({
+        success: false,
+        error: error.message || "Failed to create Stripe checkout session."
       });
     }
   });
